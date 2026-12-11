@@ -1,0 +1,283 @@
+name: Build game executables
+
+# Builds ready-to-play, self-contained LAST BELL packages for Windows, Linux and macOS
+# (no .NET install needed by players). Every push to main produces downloadable
+# artifacts; pushing a v* tag additionally publishes a GitHub Release with all packages.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            rid: win-x64
+            artifact: LastBell-Windows-x64
+            file: LastBell-Windows-x64.zip
+          - name: Linux x64
+            os: ubuntu-latest
+            rid: linux-x64
+            artifact: LastBell-Linux-x64
+            file: LastBell-Linux-x64.tar.gz
+          - name: macOS Apple Silicon
+            os: macos-latest
+            rid: osx-arm64
+            artifact: LastBell-macOS-AppleSilicon
+            file: LastBell-macOS-AppleSilicon.zip
+          - name: macOS Intel
+            os: macos-latest
+            rid: osx-x64
+            artifact: LastBell-macOS-Intel
+            file: LastBell-macOS-Intel.zip
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('LastBell.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Publish self-contained build
+        # EnableSourceControlManagerQueries=false: this repository uses SHA-256 object
+        # format, which the SDK's built-in git reader cannot parse.
+        run: >-
+          dotnet publish LastBell.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:EnableSourceControlManagerQueries=false
+          -o publish
+
+      - name: Sanity-check publish output
+        shell: bash
+        run: |
+          set -e
+          test -d publish/assets
+          test -f publish/assets/body.lbm
+          test -f publish/assets/clips.lbc
+          test -f publish/Raylib-cs.dll
+          case "${{ matrix.rid }}" in
+            win-x64)
+              test -f publish/LastBell.exe
+              test -f publish/raylib.dll
+              ;;
+            linux-x64)
+              test -f publish/LastBell
+              test -x publish/LastBell
+              test -f publish/libraylib.so
+              ;;
+            osx-*)
+              test -f publish/LastBell
+              test -f publish/libraylib.dylib
+              ;;
+          esac
+          echo "publish output OK for ${{ matrix.rid }}"
+
+      # ---------------- Linux: smoke-test the real executable, then package ----------------
+      - name: Smoke-test executable
+        if: matrix.rid == 'linux-x64'
+        run: |
+          set -e
+          ./publish/LastBell --voices "$RUNNER_TEMP/smoke-voices"
+          N=$(ls "$RUNNER_TEMP/smoke-voices" | wc -l)
+          test "$N" -gt 0
+          echo "executable started headless and wrote $N WAV files"
+
+      - name: Package Linux
+        if: matrix.rid == 'linux-x64'
+        run: |
+          set -e
+          mv publish LastBell
+          cat > LastBell/HOW-TO-RUN.txt <<'EOF'
+          LAST BELL - how to run (Linux x64)
+
+          1. Extract the archive if you have not already:
+               tar xzf LastBell-Linux-x64.tar.gz
+          2. Start the game:
+               ./LastBell/LastBell
+
+          Dependencies (Debian/Ubuntu package names): libgl1, libx11-6,
+          libxrandr2, libxi6, libxcursor1, libxinerama1 - any desktop
+          distro already has them. With no audio device the game runs silently.
+
+          Controls: WASD move, Shift sprint, mouse or arrow keys camera,
+          J or left mouse punch, K or right mouse kick. Gamepads supported.
+          EOF
+          tar -czf LastBell-Linux-x64.tar.gz LastBell
+          echo "### Linux package: $(du -h LastBell-Linux-x64.tar.gz | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------------- Windows: package ----------------
+      - name: Package Windows
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          Rename-Item publish LastBell
+          Set-Content -Path 'LastBell/HOW-TO-RUN.txt' -Encoding UTF8 -Value @'
+          LAST BELL - how to run (Windows)
+
+          1. Unzip this folder anywhere.
+          2. Double-click LastBell.exe to play.
+
+          If Windows SmartScreen shows "Windows protected your PC" on first
+          launch: click "More info" and then "Run anyway" (the game is not
+          code-signed). Any GPU with OpenGL 4.x support is fine.
+
+          Controls: WASD move, Shift sprint, mouse or arrow keys camera,
+          J or left mouse punch, K or right mouse kick. Gamepads supported.
+          '@
+          Compress-Archive -Path LastBell -DestinationPath LastBell-Windows-x64.zip
+          "### Windows package: {0:N1} MB" -f ((Get-Item LastBell-Windows-x64.zip).Length / 1MB) >> $env:GITHUB_STEP_SUMMARY
+
+      # ---------------- macOS: .app bundle, icon, ad-hoc codesign, package ----------------
+      - name: Package macOS
+        if: startsWith(matrix.rid, 'osx-')
+        run: |
+          set -e
+          APP=LastBell.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp -R publish/. "$APP/Contents/MacOS/"
+          chmod +x "$APP/Contents/MacOS/LastBell"
+
+          cat > "$APP/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key><string>en</string>
+              <key>CFBundleDisplayName</key><string>Last Bell</string>
+              <key>CFBundleExecutable</key><string>LastBell</string>
+              <key>CFBundleIconFile</key><string>AppIcon</string>
+              <key>CFBundleIdentifier</key><string>com.tejakota.lastbell</string>
+              <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+              <key>CFBundleName</key><string>LastBell</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>1.0.0</string>
+              <key>CFBundleVersion</key><string>1.0.0</string>
+              <key>LSMinimumSystemVersion</key><string>12.0</string>
+              <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          ICONSET="$(mktemp -d)/AppIcon.iconset"
+          mkdir -p "$ICONSET"
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s art/icons/icon_1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+          done
+          for s in 16 32 128 256; do
+            sips -z $((s*2)) $((s*2)) art/icons/icon_1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          cp art/icons/icon_1024.png "$ICONSET/icon_512x512@2x.png"
+          iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+
+          # Ad-hoc signature: required for arm64 binaries to be allowed to run at all,
+          # and the best possible without an Apple Developer ID certificate.
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --verbose "$APP"
+
+          cat > HOW-TO-RUN.txt <<'EOF'
+          LAST BELL - how to run (macOS)
+
+          1. Unzip, then put LastBell.app wherever you want
+             (drag it into Applications, for example).
+          2. First launch: RIGHT-CLICK (or Control-click) LastBell.app and choose
+             "Open", then click "Open" in the dialog. This one-time step bypasses
+             Gatekeeper, because the app is not signed with an Apple Developer
+             certificate. From the second launch on, double-click works normally.
+
+          Apple Silicon Macs (M1/M2/M3/M4): use the LastBell-macOS-AppleSilicon build.
+          Intel Macs: use the LastBell-macOS-Intel build. macOS 12 or newer.
+
+          Controls: WASD move, Shift sprint, mouse or arrow keys camera,
+          J or left mouse punch, K or right mouse kick. Gamepads supported.
+          EOF
+          mkdir LastBell
+          mv "$APP" LastBell/
+          cp HOW-TO-RUN.txt LastBell/
+          ditto -c -k --keepParent LastBell "${{ matrix.file }}"
+          echo "### macOS (${{ matrix.rid }}) package created" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: LastBell-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd dist
+          ls -lh
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            **LAST BELL** - ready-to-play builds. Everything is bundled (self-contained),
+            players do not need to install .NET.
+
+            | Your system | Download | How to run |
+            |---|---|---|
+            | Windows 10/11 64-bit | `LastBell-Windows-x64.zip` | Unzip, double-click `LastBell.exe` |
+            | Linux x64 | `LastBell-Linux-x64.tar.gz` | `tar xzf` then `./LastBell/LastBell` |
+            | macOS Apple Silicon (M1-M4) | `LastBell-macOS-AppleSilicon.zip` | Unzip; right-click the app, "Open" (first launch only) |
+            | macOS Intel | `LastBell-macOS-Intel.zip` | Unzip; right-click the app, "Open" (first launch only) |
+
+            The builds are not code-signed, so first launch may show a warning:
+            - Windows SmartScreen: "More info" then "Run anyway".
+            - macOS Gatekeeper: right-click the app, "Open" (see HOW-TO-RUN.txt inside the zip).
+
+            Each zip contains the full game with all assets and a HOW-TO-RUN.txt.
+            Checksums: SHA256SUMS.txt.
