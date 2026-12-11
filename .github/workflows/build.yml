@@ -60,16 +60,16 @@ jobs:
     steps:
       # SHA-256 repositories cannot be checked out with actions/checkout
       # ("couldn't find remote ref <sha>"), so fetch by ref name manually.
+      # The local repo MUST be created with the same object format as the
+      # server, otherwise git refuses the fetch ("mismatched algorithms:
+      # client sha1; server sha256").
       - name: Check out source (SHA-256 compatible)
         shell: bash
         run: |
           set -euo pipefail
-          git init -q .
+          git init -q --object-format=sha256 .
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          if ! git fetch --depth=1 --no-tags origin "+${{ github.ref }}"; then
-            echo "::warning::could not fetch ${{ github.ref }}, trying the PR head ref"
-            git fetch --depth=1 --no-tags origin "+refs/pull/${{ github.event.pull_request.number }}/head"
-          fi
+          git fetch --depth=1 --no-tags origin "+${{ github.ref }}"
           git checkout --detach -q 'FETCH_HEAD^{commit}'
           echo "Checked out: $(git log -1 --oneline)"
 
