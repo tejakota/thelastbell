@@ -1,0 +1,71 @@
+using Raylib_cs;
+using static Raylib_cs.Raylib;
+
+namespace LastBell;
+
+public static class Program
+{
+    /// <summary>Writes the rest-pose skeleton (engine coordinates: +Y up, +Z forward, +X = character's left) for the Blender pipeline.</summary>
+    static void ExportSkeleton(string path)
+    {
+        var bones = new System.Numerics.Matrix4x4[Skin.BoneCount];
+        Rig.Capture(new Look(), bones, aPose: true);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string V(float x, float y, float z) => $"[{x.ToString("0.#####", inv)}, {y.ToString("0.#####", inv)}, {z.ToString("0.#####", inv)}]";
+        var lines = new List<string>();
+        for (int i = 0; i < bones.Length; i++)
+        {
+            var m = bones[i];
+            lines.Add($"  \"{Skin.BoneNames[i]}\": {{\"index\": {i}, \"origin\": {V(m.M41, m.M42, m.M43)}, \"x\": {V(m.M11, m.M12, m.M13)}, \"y\": {V(m.M21, m.M22, m.M23)}, \"z\": {V(m.M31, m.M32, m.M33)}}}");
+        }
+        var segs = string.Join(", ", Rig.FingerSeg.Select(f => "[" + string.Join(", ", f.Select(x => x.ToString(inv))) + "]"));
+        File.WriteAllText(path, "{\n\"bones\": {\n" + string.Join(",\n", lines) + "\n},\n" +
+            $"\"hipHeight\": {Rig.HipH.ToString(inv)}, \"fingerSeg\": [{segs}], \"thumbSeg\": [{string.Join(", ", Rig.ThumbSeg.Select(x => x.ToString(inv)))}]\n}}\n");
+        Console.WriteLine("skeleton written to " + path);
+    }
+
+    public static void Main(string[] args)
+    {
+        int vi = Array.IndexOf(args, "--voices");
+        if (vi >= 0)
+        {   // dev: write every synthesised voice sound as a WAV (no window needed)
+            string dir = vi + 1 < args.Length ? args[vi + 1] : "voices";
+            Directory.CreateDirectory(dir);
+            foreach (var (name, d) in Voice.All())
+            {
+                float m = 1e-4f; foreach (var x in d) m = MathF.Max(m, MathF.Abs(x));
+                using var w = new BinaryWriter(File.Create(Path.Combine(dir, name + ".wav")));
+                w.Write("RIFF"u8); w.Write(36 + d.Length * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+                w.Write(22050); w.Write(44100); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(d.Length * 2);
+                foreach (var x in d) w.Write((short)(x / m * 0.85f * 32000));
+            }
+            Console.WriteLine("voices written to " + dir);
+            return;
+        }
+        bool gallery = args.Length > 0 && args[0] == "--gallery";
+        Settings.Load();
+        SetConfigFlags(gallery ? ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint | ConfigFlags.ResizableWindow : Settings.WindowFlags);
+        InitWindow(gallery ? 1600 : 1280, gallery ? 900 : 720, "LAST BELL");
+        SetExitKey(KeyboardKey.Null);
+        Gfx.Init();
+        if (!gallery) { if (Settings.Fullscreen) ToggleBorderlessWindowed(); }
+        int xi0 = Array.IndexOf(args, "--export-skeleton");
+        if (xi0 < 0 && !args.Contains("--procedural-skin")) Skin.LoadAsset(Path.Combine(AppContext.BaseDirectory, "assets", "body.lbm"));
+        if (!args.Contains("--no-clips")) Clips.Load(Path.Combine(AppContext.BaseDirectory, "assets", "clips.lbc"));
+        int xi = Array.IndexOf(args, "--export-skeleton");
+        if (xi >= 0)
+        {
+            ExportSkeleton(args.Length > xi + 1 ? args[xi + 1] : "skeleton.json");
+            CloseWindow();
+            return;
+        }
+        if (gallery)
+        {
+            Gallery.Run(args.Length > 1 ? args[1] : "gallery");
+            CloseWindow();
+            return;
+        }
+        new Game().Run(args);
+        CloseWindow();
+    }
+}
