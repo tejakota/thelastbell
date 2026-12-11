@@ -3,6 +3,11 @@ name: Build game executables
 # Builds ready-to-play, self-contained LAST BELL packages for Windows, Linux and macOS
 # (no .NET install needed by players). Every push to main produces downloadable
 # artifacts; pushing a v* tag additionally publishes a GitHub Release with all packages.
+#
+# NOTE: this repository uses the SHA-256 git object format. actions/checkout cannot
+# fetch SHA-256 repos, so we check out manually by ref name (works on any object
+# format), and dotnet publish runs with EnableSourceControlManagerQueries=false
+# because the .NET SDK's git reader cannot parse SHA-256 repositories either.
 
 on:
   push:
@@ -53,20 +58,25 @@ jobs:
             file: LastBell-macOS-Intel.zip
 
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      # SHA-256 repositories cannot be checked out with actions/checkout
+      # ("couldn't find remote ref <sha>"), so fetch by ref name manually.
+      - name: Check out source (SHA-256 compatible)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if ! git fetch --depth=1 --no-tags origin "+${{ github.ref }}"; then
+            echo "::warning::could not fetch ${{ github.ref }}, trying the PR head ref"
+            git fetch --depth=1 --no-tags origin "+refs/pull/${{ github.event.pull_request.number }}/head"
+          fi
+          git checkout --detach -q 'FETCH_HEAD^{commit}'
+          echo "Checked out: $(git log -1 --oneline)"
 
       - name: Set up .NET 8 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('LastBell.csproj') }}
-          restore-keys: nuget-${{ runner.os }}-
 
       - name: Publish self-contained build
         # EnableSourceControlManagerQueries=false: this repository uses SHA-256 object
@@ -104,16 +114,32 @@ jobs:
           esac
           echo "publish output OK for ${{ matrix.rid }}"
 
-      # ---------------- Linux: smoke-test the real executable, then package ----------------
-      - name: Smoke-test executable
-        if: matrix.rid == 'linux-x64'
+      # ---------------- prove the built executable actually starts ----------------
+      # The game has a headless --voices mode that runs BEFORE any window or audio
+      # device is opened (it synthesises WAV files and exits), so it works on all
+      # three runner OSes without a display.
+      - name: Smoke-test executable (POSIX)
+        if: matrix.rid != 'win-x64'
         run: |
           set -e
-          ./publish/LastBell --voices "$RUNNER_TEMP/smoke-voices"
-          N=$(ls "$RUNNER_TEMP/smoke-voices" | wc -l)
+          VOICES="$RUNNER_TEMP/smoke-voices"
+          ./publish/LastBell --voices "$VOICES"
+          N=$(ls "$VOICES" | wc -l)
           test "$N" -gt 0
           echo "executable started headless and wrote $N WAV files"
 
+      - name: Smoke-test executable (Windows)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $voices = Join-Path $env:RUNNER_TEMP 'smoke-voices'
+          & .\publish\LastBell.exe --voices $voices
+          if ($LASTEXITCODE -ne 0) { throw "executable exited with $LASTEXITCODE" }
+          $n = (Get-ChildItem $voices).Count
+          if ($n -le 0) { throw "executable wrote no files" }
+          echo "executable started headless and wrote $n WAV files"
+
+      # ---------------- Linux: package ----------------
       - name: Package Linux
         if: matrix.rid == 'linux-x64'
         run: |
@@ -164,6 +190,10 @@ jobs:
         if: startsWith(matrix.rid, 'osx-')
         run: |
           set -e
+          # Apple Silicon requires every executable to carry at least an ad-hoc
+          # signature, so sign the raw binary before bundling.
+          codesign --force --sign - publish/LastBell
+
           APP=LastBell.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp -R publish/. "$APP/Contents/MacOS/"
@@ -243,6 +273,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
