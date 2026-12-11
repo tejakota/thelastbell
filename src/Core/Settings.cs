@@ -1,0 +1,140 @@
+using System.Globalization;
+using Raylib_cs;
+using static Raylib_cs.Raylib;
+
+namespace LastBell;
+
+/// <summary>
+/// Graphics settings: quality preset, shadows, anti-aliasing, render scale, frame cap, VSync, fullscreen. Saved to
+/// lastbell_settings.txt beside the game. A first run with no saved preset tunes itself during the first fights:
+/// below ~45 fps the preset steps down one level (and says so), until play is smooth or it reaches LOW.
+/// </summary>
+public static class Settings
+{
+    public enum Preset { Low, Medium, High, Ultra, Custom }
+    public static Preset Quality = Preset.High;
+    /// <summary>0 = off, else the shadow map's size in pixels.</summary>
+    public static int Shadows = 2048;
+    public static bool Msaa = true, VSync = true, Fullscreen;
+    /// <summary>Fraction of the screen's resolution the 3D scene is drawn at (the HUD is always full resolution).</summary>
+    public static float RenderScale = 1f;
+    /// <summary>0 = no cap.</summary>
+    public static int FpsCap = 60;
+    /// <summary>True until a fight has run smoothly at the chosen preset (or the preset is LOW, or the player chose).</summary>
+    public static bool AutoTune = true;
+
+    public static readonly int[] ShadowSteps = { 0, 1024, 2048, 4096 };
+    public static readonly float[] ScaleSteps = { 0.5f, 0.67f, 0.75f, 0.85f, 1f };
+    public static readonly int[] FpsSteps = { 30, 60, 120, 144, 0 };
+
+    static string FilePath => Path.Combine(AppContext.BaseDirectory, "lastbell_settings.txt");
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static void Apply(Preset p)
+    {
+        Quality = p;
+        switch (p)
+        {
+            case Preset.Low: Shadows = 0; Msaa = false; RenderScale = 0.67f; FpsCap = 60; break;
+            case Preset.Medium: Shadows = 1024; Msaa = false; RenderScale = 0.85f; FpsCap = 60; break;
+            case Preset.High: Shadows = 2048; Msaa = true; RenderScale = 1f; FpsCap = 60; break;
+            case Preset.Ultra: Shadows = 4096; Msaa = true; RenderScale = 1f; FpsCap = 0; break;
+        }
+    }
+
+    public static void Load()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) { Apply(Preset.High); AutoTune = true; return; }
+            foreach (var line in File.ReadAllLines(FilePath))
+            {
+                var kv = line.Split('=', 2); if (kv.Length != 2) continue;
+                string k = kv[0].Trim(), v = kv[1].Trim();
+                switch (k)
+                {
+                    case "quality": if (Enum.TryParse<Preset>(v, true, out var q)) Quality = q; break;
+                    case "shadows": int.TryParse(v, NumberStyles.Integer, Inv, out Shadows); break;
+                    case "msaa": Msaa = v == "1"; break;
+                    case "vsync": VSync = v == "1"; break;
+                    case "fullscreen": Fullscreen = v == "1"; break;
+                    case "renderScale": float.TryParse(v, NumberStyles.Float, Inv, out RenderScale); break;
+                    case "fpsCap": int.TryParse(v, NumberStyles.Integer, Inv, out FpsCap); break;
+                    case "autoTune": AutoTune = v == "1"; break;
+                }
+            }
+            RenderScale = Math.Clamp(RenderScale, 0.5f, 1f);
+        }
+        catch { Apply(Preset.High); }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            File.WriteAllLines(FilePath, new[]
+            {
+                $"quality={Quality}", $"shadows={Shadows}", $"msaa={(Msaa ? 1 : 0)}", $"vsync={(VSync ? 1 : 0)}",
+                $"fullscreen={(Fullscreen ? 1 : 0)}", $"renderScale={RenderScale.ToString(Inv)}", $"fpsCap={FpsCap}",
+                $"autoTune={(AutoTune ? 1 : 0)}",
+            });
+        }
+        catch { }
+    }
+
+    /// <summary>Window flags that must be set before the window opens (anti-aliasing takes effect on restart).</summary>
+    public static ConfigFlags WindowFlags => (Msaa ? ConfigFlags.Msaa4xHint : 0) | (VSync ? ConfigFlags.VSyncHint : 0) | ConfigFlags.ResizableWindow;
+
+    /// <summary>Applies everything that can change while the game runs.</summary>
+    public static void ApplyLive()
+    {
+        Gfx.SetShadowRes(Shadows);
+        SetTargetFPS(FpsCap);
+        if (VSync) SetWindowState(ConfigFlags.VSyncHint); else ClearWindowState(ConfigFlags.VSyncHint);
+        bool full = IsWindowState(ConfigFlags.BorderlessWindowMode);
+        if (full != Fullscreen) ToggleBorderlessWindowed();
+    }
+
+    // ---------------------------------------------------------------- render scale
+    static RenderTexture2D sceneRT; static int rtW, rtH;
+    /// <summary>Begins drawing the 3D scene at the render scale; false = draw straight to the screen.</summary>
+    public static bool BeginScene()
+    {
+        if (RenderScale >= 0.999f) return false;
+        int w = Math.Max(64, (int)(GetScreenWidth() * RenderScale)), h = Math.Max(64, (int)(GetScreenHeight() * RenderScale));
+        if (w != rtW || h != rtH)
+        {
+            if (rtW > 0) UnloadRenderTexture(sceneRT);
+            sceneRT = LoadRenderTexture(w, h); rtW = w; rtH = h;
+            SetTextureFilter(sceneRT.Texture, TextureFilter.Bilinear);
+        }
+        if (sceneRT.Id == 0) return false;
+        BeginTextureMode(sceneRT);
+        return true;
+    }
+    /// <summary>Ends the scaled scene and draws it over the whole screen.</summary>
+    public static void EndScene()
+    {
+        EndTextureMode();
+        DrawTexturePro(sceneRT.Texture, new Rectangle(0, 0, rtW, -rtH), new Rectangle(0, 0, GetScreenWidth(), GetScreenHeight()), System.Numerics.Vector2.Zero, 0, Color.White);
+    }
+
+    // ---------------------------------------------------------------- first-run tuning
+    static float tuneT, tuneSum; static int tuneN;
+    /// <summary>Called each fight frame with the real frame time. Returns a message when the preset was lowered.</summary>
+    public static string Tune(float realDt, float fightTime)
+    {
+        if (!AutoTune) return null;
+        if (fightTime < 3f) { tuneT = 0; tuneSum = 0; tuneN = 0; return null; }   // skip loading hitches
+        tuneT += realDt; tuneSum += realDt; tuneN++;
+        if (tuneT < 6f) return null;
+        float fps = tuneN / tuneSum;
+        tuneT = 0; tuneSum = 0; tuneN = 0;
+        if (fps >= 45 || Quality == Preset.Low) { AutoTune = false; Save(); return null; }
+        var next = Quality switch { Preset.Ultra => Preset.High, Preset.High => Preset.Medium, _ => Preset.Low };
+        Apply(next); ApplyLive();
+        if (next == Preset.Low) AutoTune = false;
+        Save();
+        return $"Graphics set to {next.ToString().ToUpper()} for smoother play ({fps:0} fps) - change it in SETTINGS";
+    }
+}
