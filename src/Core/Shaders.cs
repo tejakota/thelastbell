@@ -1,0 +1,185 @@
+namespace LastBell;
+
+/// <summary>
+/// One lighting shader drives the whole game: sun + hemisphere ambient + up to 8 point lights,
+/// distance fog, contact darkening, and a handful of procedural "surfaces" (concrete, grass, tiles,
+/// brick, corrugated metal, lit city windows...) so the arenas get texture without any image files.
+/// </summary>
+public static class Shaders
+{
+    public const string Vs = @"#version 330
+in vec3 vertexPosition;
+in vec3 vertexNormal;
+in vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 matModel;
+uniform mat4 matNormal;
+out vec3 fragPos;
+out vec3 fragNormal;
+out vec4 fragColor;
+void main()
+{
+    fragColor = vertexColor;
+    fragPos = vec3(matModel * vec4(vertexPosition, 1.0));
+    fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
+    gl_Position = mvp * vec4(vertexPosition, 1.0);
+}";
+
+    public const string DepthVs = @"#version 330
+in vec3 vertexPosition;
+uniform mat4 mvp;
+void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }";
+
+    public const string DepthFs = @"#version 330
+out vec4 finalColor;
+void main() { finalColor = vec4(1.0); }";
+
+    public const string Fs = @"#version 330
+in vec3 fragPos;
+in vec3 fragNormal;
+in vec4 fragColor;
+uniform vec4 colDiffuse;
+uniform vec3 viewPos;
+uniform vec3 sunDir;
+uniform vec3 sunColor;
+uniform vec3 ambSky;
+uniform vec3 ambGround;
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform vec4 lightPos[8];
+uniform vec4 lightCol[8];
+uniform int lightCount;
+uniform int surface;
+uniform float flash;
+uniform mat4 lightVP;
+uniform sampler2D shadowMap;
+uniform int shadowOn;
+out vec4 finalColor;
+
+float shadowFactor(vec3 n, vec3 L)
+{
+    if (shadowOn == 0) return 1.0;
+    vec4 lp = lightVP * vec4(fragPos, 1.0);
+    vec3 pc = lp.xyz / lp.w * 0.5 + 0.5;
+    if (pc.x < 0.0 || pc.x > 1.0 || pc.y < 0.0 || pc.y > 1.0 || pc.z > 1.0) return 1.0;
+    float bias = max(0.0016 * (1.0 - dot(n, L)), 0.00045);
+    vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+    float lit = 0.0;
+    for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+        {
+            float d = texture(shadowMap, pc.xy + vec2(x, y) * texel * 1.2).r;
+            lit += (pc.z - bias > d) ? 0.0 : 1.0;
+        }
+    return lit / 9.0;
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p)
+{
+    vec2 i = floor(p); vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec2 wallUV(vec3 n) { return abs(n.x) > 0.5 ? fragPos.zy : fragPos.xy; }
+
+void main()
+{
+    vec3 base = colDiffuse.rgb * fragColor.rgb;
+    vec3 n = normalize(fragNormal);
+    bool unlit = false;
+
+    if (surface == 1) {            // concrete slabs
+        float v = noise(fragPos.xz * 1.3) * 0.55 + noise(fragPos.xz * 7.0) * 0.25 + noise(fragPos.xz * 0.25) * 0.4;
+        vec2 g = abs(fract(fragPos.xz / 4.0) - 0.5);
+        float seam = smoothstep(0.485, 0.5, max(g.x, g.y));
+        float stain = smoothstep(0.62, 0.8, noise(fragPos.xz * 0.35 + 7.0));
+        base *= (0.72 + v * 0.35) * (1.0 - seam * 0.4) * (1.0 - stain * 0.3);
+    } else if (surface == 2) {     // grass
+        float v = noise(fragPos.xz * 0.5) * 0.6 + noise(fragPos.xz * 6.0) * 0.4;
+        base *= 0.7 + v * 0.55;
+    } else if (surface == 3) {     // terrace tiles
+        vec2 c = floor(fragPos.xz / 0.8);
+        float chk = hash(c);
+        vec2 g = abs(fract(fragPos.xz / 0.8) - 0.5);
+        float seam = smoothstep(0.46, 0.5, max(g.x, g.y));
+        float dirt = noise(fragPos.xz * 0.6);
+        base *= (0.85 + chk * 0.18) * (1.0 - seam * 0.45) * (0.8 + dirt * 0.3);
+    } else if (surface == 4) {     // asphalt
+        float v = noise(fragPos.xz * 9.0) * 0.6 + noise(fragPos.xz * 0.7) * 0.4;
+        float wet = smoothstep(0.6, 0.75, noise(fragPos.xz * 0.3 + 3.0));
+        base *= 0.78 + v * 0.35 - wet * 0.15;
+    } else if (surface == 5) {     // wooden planks
+        float plank = floor(fragPos.z / 0.45);
+        float v = hash(vec2(plank, 3.0));
+        float seam = smoothstep(0.42, 0.5, abs(fract(fragPos.z / 0.45) - 0.5));
+        float grain = noise(vec2(fragPos.x * 0.7 + v * 10.0, fragPos.z * 14.0));
+        base *= (0.78 + v * 0.3 + grain * 0.15) * (1.0 - seam * 0.5);
+    } else if (surface == 6) {     // dirt / playground
+        float v = noise(fragPos.xz * 1.1) * 0.55 + noise(fragPos.xz * 8.0) * 0.3 + noise(fragPos.xz * 0.2) * 0.3;
+        base *= 0.7 + v * 0.45;
+    } else if (surface == 7) {     // brick wall
+        vec2 uv = wallUV(n);
+        float row = floor(uv.y / 0.22);
+        uv.x += mod(row, 2.0) * 0.25;
+        vec2 cell = vec2(floor(uv.x / 0.5), row);
+        vec2 f = vec2(fract(uv.x / 0.5), fract(uv.y / 0.22));
+        float mortar = 1.0 - step(0.06, f.x) * step(0.1, f.y);
+        base *= mix(0.8 + hash(cell) * 0.3, 0.55, mortar);
+    } else if (surface == 8) {     // corrugated sheet metal
+        vec2 uv = wallUV(n);
+        float ridge = sin(uv.x * 22.0) * 0.5 + 0.5;
+        float rust = smoothstep(0.55, 0.85, noise(uv * vec2(0.8, 1.6)));
+        base *= 0.78 + ridge * 0.28;
+        base = mix(base, base * vec3(1.25, 0.8, 0.55), rust * 0.6);
+    } else if (surface == 9) {     // emissive / unlit
+        unlit = true;
+    } else if (surface == 11) {    // night skyline windows (emissive)
+        vec2 uv = wallUV(n);
+        vec2 cell = floor(uv / vec2(1.6, 2.4));
+        vec2 f = fract(uv / vec2(1.6, 2.4));
+        float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.25, f.y) * step(f.y, 0.75);
+        float lit = step(0.58, hash(cell + vec2(n.x * 13.0, n.z * 7.0)));
+        vec3 wc = mix(vec3(1.0, 0.82, 0.5), vec3(0.65, 0.85, 1.0), hash(cell * 1.7));
+        base = mix(base * 0.35, mix(base * 0.5, wc, lit), win);
+        unlit = true;
+    } else if (surface == 12) {    // day windows on buildings (lit)
+        vec2 uv = wallUV(n);
+        vec2 f = fract(uv / vec2(2.0, 2.6));
+        float win = step(0.22, f.x) * step(f.x, 0.78) * step(0.3, f.y) * step(f.y, 0.8);
+        base = mix(base, vec3(0.32, 0.42, 0.5), win);
+    }
+
+    vec3 col;
+    if (unlit) {
+        col = base;
+    } else {
+        float up = n.y * 0.5 + 0.5;
+        vec3 amb = mix(ambGround, ambSky, up);
+        vec3 L = normalize(-sunDir);
+        float ndl = max(dot(n, L), 0.0);
+        float sh = shadowFactor(n, L);
+        col = base * (amb * mix(0.72, 1.0, sh) + sunColor * ndl * sh);
+        for (int i = 0; i < 8; i++)
+        {
+            if (i >= lightCount) break;
+            vec3 d = lightPos[i].xyz - fragPos;
+            float dist = length(d);
+            float att = clamp(1.0 - dist / lightPos[i].w, 0.0, 1.0);
+            att *= att;
+            float nd = max(dot(n, d / max(dist, 0.001)), 0.0) * 0.75 + 0.25;
+            col += base * lightCol[i].rgb * lightCol[i].a * att * nd * mix(0.4, 1.0, sh);
+        }
+        vec3 V = normalize(viewPos - fragPos);
+        float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0);
+        col += rim * 0.18 * ambSky;
+        if (n.y < 0.8) col *= mix(0.62, 1.0, clamp(fragPos.y * 1.1, 0.0, 1.0));
+    }
+
+    col = mix(col, col * vec3(1.55, 1.2, 1.1) + vec3(0.07, 0.02, 0.0), flash); // impact flash keeps the shading (no ghostly white-out)
+    float dist = length(viewPos - fragPos);
+    float fog = 1.0 - exp(-pow(dist * fogDensity, 1.6));
+    col = mix(col, fogColor, clamp(fog, 0.0, 1.0));
+    finalColor = vec4(col, colDiffuse.a);
+}";
+}
