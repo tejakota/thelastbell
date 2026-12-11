@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>LastBell</AssemblyName>
     <RootNamespace>LastBell</RootNamespace>
-    <RollForward>Major</RollForward>
+    <ApplicationIcon>LastBell.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

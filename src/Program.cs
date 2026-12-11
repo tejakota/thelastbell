@@ -47,6 +47,10 @@ public static class Program
         SetConfigFlags(gallery ? ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint | ConfigFlags.ResizableWindow : Settings.WindowFlags);
         InitWindow(gallery ? 1600 : 1280, gallery ? 900 : 720, "LAST BELL");
         SetExitKey(KeyboardKey.Null);
+        {   // the window and taskbar icon (assets/icon.png; the .exe's own icon is LastBell.ico, set in LastBell.csproj)
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "assets", "icon.png");
+            if (File.Exists(iconPath)) { var icon = LoadImage(iconPath); SetWindowIcon(icon); UnloadImage(icon); }
+        }
         Gfx.Init();
         if (!gallery) { if (Settings.Fullscreen) ToggleBorderlessWindowed(); }
         int xi0 = Array.IndexOf(args, "--export-skeleton");
