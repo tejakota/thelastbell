@@ -91,8 +91,10 @@ public static class Settings
         Gfx.SetShadowRes(Shadows);
         SetTargetFPS(FpsCap);
         if (VSync) SetWindowState(ConfigFlags.VSyncHint); else ClearWindowState(ConfigFlags.VSyncHint);
+#if !LASTBELL_ANDROID
         bool full = IsWindowState(ConfigFlags.BorderlessWindowMode);
         if (full != Fullscreen) ToggleBorderlessWindowed();
+#endif
     }
 
     // ---------------------------------------------------------------- render scale

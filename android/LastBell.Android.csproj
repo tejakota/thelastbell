@@ -28,7 +28,10 @@
   <!-- Game assets, packed into the APK's assets/ folder; MainActivity unpacks them
        to the app's files dir on first launch (the game reads them with File IO). -->
   <ItemGroup>
-    <AndroidAsset Include="../assets/**/*.*" Link="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The build strips the leading "Assets/" folder from Link, so the files land in the APK under
+       lastbell/ (a plain "assets/..." link was stripped too, leaving them at the root where MainActivity
+       never looked, so the game ran with the fallback body, procedural animation and no sound files). -->
+    <AndroidAsset Include="../assets/**/*.*" Link="Assets/lastbell/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- libraylib.so built by android/build_native.sh (raylib 6.0 + native_app_glue + shim). -->

@@ -14,3 +14,14 @@ public static class GamePaths
     public static readonly string Root = System.AppContext.BaseDirectory;
 #endif
 }
+
+/// <summary>
+/// The phone's screen, as MainActivity measured it before the game window opened (Android only; zeros on desktop).
+/// </summary>
+public static class DeviceScreen
+{
+    /// <summary>Long side / short side of the whole physical screen (e.g. 2400x1080 = 2.22); 0 = unknown.</summary>
+    public static volatile float Aspect;
+    /// <summary>Strips at the left / right edge hidden by a camera notch, as fractions of the screen width.</summary>
+    public static volatile float SafeLeft, SafeRight;
+}

@@ -5,185 +5,404 @@ using static Raylib_cs.Raylib;
 namespace LastBell;
 
 /// <summary>
-/// On-screen touch controls for the Android build. Drawn on top of the game every frame
-/// (from GameUI.Draw, just before EndDrawing) and merged into the InputFrame (from Inp.Read).
+/// On-screen touch controls for the Android build, laid out like PUBG Mobile. Drawn on top of the game
+/// every frame (from GameUI.Draw, just before EndDrawing) and merged into the InputFrame (from Inp.Read).
 ///
-/// Fight mode: left thumb-stick (move), right cluster: PUNCH / KICK (big), DODGE, BLOCK (hold),
-/// SPRINT (hold), INTERACT; drag anywhere else to move the camera; PAUSE icon top-right.
-/// Menu mode: the stick becomes a D-pad, and CONFIRM / BACK buttons replace the action cluster.
+/// Fight mode:
+///   LEFT half  - movement joystick. The icon rests bottom-left; a thumb landing anywhere on the left half
+///                picks it up there (it follows the thumb, and returns to rest when released).
+///   RIGHT half - the whole pane is the camera: drag anywhere on it to look around. The action buttons sit
+///                on top of it: PUNCH / KICK (big), DODGE, BLOCK (hold), RUN (hold), USE, FOCUS (tap to arm
+///                the slow-motion strike), PAUSE top-right. Like PUBG's fire button, a thumb that presses
+///                PUNCH or KICK can keep sliding to steer the camera.
+/// Each finger is given its role when it touches down and keeps it until it lifts, so a camera swipe that
+/// passes over a button never presses it, and a joystick thumb that strays right never turns the camera.
+/// Menu mode: the joystick becomes a D-pad, and CONFIRM / BACK buttons replace the action cluster.
 /// On desktop this class compiles to empty stubs, so the game is byte-for-byte unchanged there.
 /// </summary>
 public static class Touch
 {
 #if LASTBELL_ANDROID
-    // ---------------------------------------------------------------- state
-    const float Dead = 0.24f;          // thumb-stick dead-zone (fraction of its radius)
-    const int MaxPts = 8;
+    // ---------------------------------------------------------------- tuning
+    const float Dead = 0.18f;          // joystick dead-zone (fraction of its radius)
+    const int MaxPts = 10;
+    const float ArmTimeout = 4f;       // seconds an armed FOCUS waits for an attack
+    const float YawPerWidth = 4.4f;    // radians of turn for a swipe across the full screen width
+    const float PitchPerHeight = 1.8f; // radians of tilt for a swipe across the full screen height
+    const float SteerSlop = 0.012f;    // fraction of screen width a button thumb must slide before it steers
 
-    static Vector2[] prev = new Vector2[MaxPts];
-    static bool[] had = new bool[MaxPts];
+    // ---------------------------------------------------------------- per-finger roles
+    enum Role { None, Stick, Button, Camera }
+    struct Finger { public int Id; public Role Role; public int Btn; public Vector2 Last, Down; public bool Steering; }
+    static Finger[] fingers = new Finger[MaxPts];
+    static int fingerCount;
 
-    // transient per-frame state, reset at each Read/Frame call
-    static bool tLight, tHeavy, tDodge, tInteract, tPause, tConfirm, tBack;
+    static Vector2 stickBase;          // where the joystick is centred while held
+    static Vector2 stickKnob;          // the knob, for drawing
+    static bool stickHeld;
+
+    // raw "finger is on it" state this frame and last frame; taps fire on the rising edge only,
+    // like IsKeyPressed on desktop (otherwise a held button repeats every frame)
+    static bool rLight, rHeavy, rDodge, rInteract, rPause, rConfirm, rBack, rFocus, rUp, rDown, rLeft, rRight;
+    static bool pLight, pHeavy, pDodge, pInteract, pPause, pConfirm, pBack, pFocus, pUp, pDown, pLeft, pRight;
     static bool tBlockHeld, tSprintHeld;
-    static float tCamYaw, tCamPitch;
-    static Vector2 tMove;
-    static bool tUp, tDown, tLeft, tRight;
     static bool menuMode;             // remembers which layout to draw
 
+    // FOCUS (slow-motion strike): on desktop Q is held by the other hand while attacking. A thumb
+    // can't hold FOCUS and press PUNCH at once, so here a tap ARMS it: the next punch or kick is a
+    // focus strike, and it stays armed through that slow-motion window so follow-ups chain, as
+    // holding Q does. Tap again to cancel.
+    static bool focusArmed, focusSeen;
+    static float armedFor;
+
     // ---------------------------------------------------------------- layout helpers
-    static float S => MathF.Min(GetScreenWidth(), GetScreenHeight());
+    static float W => GetScreenWidth();
+    static float H => GetScreenHeight();
+    static float S => MathF.Min(W, H);
+    // the part of the width clear of a camera notch (the game draws edge to edge, beside the notch)
+    static float X0 => W * DeviceScreen.SafeLeft;
+    static float UW => W * (1f - DeviceScreen.SafeLeft - DeviceScreen.SafeRight);
+    static float X(float f) => X0 + UW * f;
 
-    static Vector2 StickPos => new(GetScreenWidth() * 0.175f, GetScreenHeight() * 0.76f);
-    static float StickR => S * 0.155f;
+    static Vector2 StickRest => new(X(0.16f), H * 0.72f);
+    static float StickR => S * 0.15f;
 
-    static Vector2 BtnPos(int i)   // big two buttons, then smaller ones
+    const int BtnPunch = 0, BtnKick = 1, BtnDodge = 2, BtnBlock = 3, BtnRun = 4, BtnUse = 5,
+        BtnOk = 6, BtnBack = 7, BtnPause = 8, BtnFocus = 9;
+    static readonly int[] FightButtons = { BtnPunch, BtnKick, BtnDodge, BtnBlock, BtnRun, BtnUse, BtnFocus, BtnPause };
+    static readonly int[] MenuButtons = { BtnOk, BtnBack };
+
+    static Vector2 BtnPos(int i) => i switch
     {
-        float w = GetScreenWidth(), h = GetScreenHeight();
-        return i switch
-        {
-            0 => new Vector2(w * 0.845f, h * 0.74f),   // PUNCH
-            1 => new Vector2(w * 0.955f, h * 0.575f),  // KICK
-            2 => new Vector2(w * 0.745f, h * 0.845f),  // DODGE
-            3 => new Vector2(w * 0.935f, h * 0.875f),  // BLOCK (hold)
-            4 => new Vector2(w * 0.845f, h * 0.5f),    // SPRINT (hold)
-            5 => new Vector2(w * 0.745f, h * 0.64f),   // INTERACT
-            6 => new Vector2(w * 0.5f, h * 0.90f),     // menu CONFIRM
-            7 => new Vector2(w * 0.5f, h * 0.75f),     // menu BACK
-            _ => new Vector2(w * 0.955f, h * 0.055f),  // PAUSE
-        };
-    }
+        BtnPunch => new Vector2(X(0.855f), H * 0.74f),
+        BtnKick  => new Vector2(X(0.955f), H * 0.575f),
+        BtnDodge => new Vector2(X(0.755f), H * 0.865f),
+        BtnBlock => new Vector2(X(0.945f), H * 0.885f),
+        BtnRun   => new Vector2(X(0.855f), H * 0.50f),
+        BtnUse   => new Vector2(X(0.755f), H * 0.65f),
+        BtnFocus => new Vector2(X(0.955f), H * 0.385f),
+        BtnOk    => new Vector2(X(0.5f), H * 0.90f),
+        BtnBack  => new Vector2(X(0.5f), H * 0.75f),
+        _        => new Vector2(X(0.955f), H * 0.065f),   // PAUSE
+    };
 
     static float BtnR(int i) => i switch
     {
-        0 or 1 => S * 0.075f,
-        6 or 7 => S * 0.06f,
-        _ => S * 0.05f,
+        BtnPunch or BtnKick => S * 0.08f,
+        BtnOk or BtnBack => S * 0.06f,
+        BtnPause => S * 0.04f,
+        _ => S * 0.062f,
     };
 
-    static bool InCircle(Vector2 p, int i) => Vector2.Distance(p, BtnPos(i)) < BtnR(i) * 1.28f;
+    static int HitButton(Vector2 p, int[] set)
+    {
+        int best = -1; float bd = float.MaxValue;
+        foreach (int i in set)
+        {
+            float d = Vector2.Distance(p, BtnPos(i));
+            if (d < BtnR(i) * 1.2f && d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
+    static bool CanFocus()
+    {
+        var g = Game.I;
+        return g != null && g.Hero != null && (g.Hero.Focus >= Player.FocusCost || g.FocusActive);
+    }
 
     // ---------------------------------------------------------------- per-frame read (called from Inp.Read)
     public static void Frame(ref InputFrame f, bool fightMode, ref float mx, ref float my)
     {
+        if (menuMode != !fightMode) fingerCount = 0;    // layout changed: let every finger lift and re-touch
         menuMode = !fightMode;
-        tLight = tHeavy = tDodge = tInteract = tPause = tConfirm = tBack = false;
+        pLight = rLight; pHeavy = rHeavy; pDodge = rDodge; pInteract = rInteract; pPause = rPause;
+        pConfirm = rConfirm; pBack = rBack; pFocus = rFocus; pUp = rUp; pDown = rDown; pLeft = rLeft; pRight = rRight;
+        rLight = rHeavy = rDodge = rInteract = rPause = rConfirm = rBack = rFocus = false;
+        rUp = rDown = rLeft = rRight = false;
         tBlockHeld = tSprintHeld = false;
-        tCamYaw = tCamPitch = 0;
-        tMove = Vector2.Zero;
-        tUp = tDown = tLeft = tRight = false;
+        float camYaw = 0, camPitch = 0;
+        stickHeld = false;
 
-        int n = GetTouchPointCount();
-        if (n > 0)
+        int n = Math.Min(GetTouchPointCount(), MaxPts);
+        var next = new Finger[MaxPts];
+        int[] buttons = fightMode ? FightButtons : MenuButtons;
+        bool stickTaken = false;
+
+        for (int i = 0; i < n; i++)
         {
-            float stickR = StickR;
-            Vector2 stick = StickPos;
-            bool stickTaken = false;
+            Vector2 p = GetTouchPosition(i);
+            int id = GetTouchPointId(i);
 
-            for (int i = 0; i < n && i < MaxPts; i++)
+            // the role this finger already has, or a new one decided by where it touched down
+            Finger fg = default; bool known = false;
+            for (int k = 0; k < fingerCount; k++) if (fingers[k].Id == id) { fg = fingers[k]; known = true; break; }
+            if (!known)
             {
-                Vector2 p = GetTouchPosition(i);
-                float d = Vector2.Distance(p, stick);
-
-                // ---------------- thumb-stick (or menu D-pad) ----------------
-                if (!stickTaken && d < stickR * 1.9f)
+                fg = new Finger { Id = id, Last = p, Down = p, Btn = -1 };
+                int b = HitButton(p, buttons);
+                if (b >= 0) { fg.Role = Role.Button; fg.Btn = b; }
+                else if (p.X < W * 0.5f && !stickTaken && !FingerHasRole(Role.Stick))
                 {
-                    stickTaken = true;
-                    float len = d / stickR;
+                    fg.Role = Role.Stick;
+                    // pick the joystick up where the thumb landed (kept fully on screen)
+                    float r = StickR;
+                    stickBase = Vector2.Distance(p, StickRest) < r ? StickRest
+                        : new Vector2(Math.Clamp(p.X, X0 + r, W * 0.5f - r), Math.Clamp(p.Y, r, H - r));
+                }
+                else if (p.X >= W * 0.5f && fightMode) fg.Role = Role.Camera;
+                else fg.Role = Role.None;
+            }
+
+            switch (fg.Role)
+            {
+                case Role.Stick:
+                {
+                    stickTaken = true; stickHeld = true;
+                    float r = StickR;
+                    Vector2 d = p - stickBase;
+                    float len = d.Length() / r;
+                    stickKnob = stickBase + (len > 1 ? d / len : d);
                     if (len > Dead)
                     {
                         float e = MathF.Min((len - Dead) / (1 - Dead), 1f);
-                        Vector2 v = Vector2.Normalize(p - stick) * e;
-                        if (fightMode)
-                        {
-                            mx += v.X;
-                            my -= v.Y;                      // screen up = forward
-                        }
+                        Vector2 v = Vector2.Normalize(d) * e;
+                        if (fightMode) { mx += v.X; my -= v.Y; }   // screen up = forward
                         else
                         {
-                            tUp = v.Y < -0.45f; tDown = v.Y > 0.45f;
-                            tLeft = v.X < -0.45f; tRight = v.X > 0.45f;
+                            rUp |= v.Y < -0.5f; rDown |= v.Y > 0.5f;
+                            rLeft |= v.X < -0.5f; rRight |= v.X > 0.5f;
                         }
                     }
-                    continue;
+                    break;
                 }
+                case Role.Button:
+                {
+                    switch (fg.Btn)
+                    {
+                        case BtnPunch: rLight = true; break;
+                        case BtnKick: rHeavy = true; break;
+                        case BtnDodge: rDodge = true; break;
+                        case BtnBlock: tBlockHeld = true; break;
+                        case BtnRun: tSprintHeld = true; break;
+                        case BtnUse: rInteract = true; break;
+                        case BtnFocus: rFocus = true; break;
+                        case BtnPause: rPause = true; break;
+                        case BtnOk: rConfirm = true; break;
+                        case BtnBack: rBack = true; break;
+                    }
+                    // PUBG fire-button feel: the attack thumb can slide on to steer the camera
+                    if (fightMode && fg.Btn is BtnPunch or BtnKick)
+                    {
+                        if (!fg.Steering && Vector2.Distance(p, fg.Down) > W * SteerSlop) fg.Steering = true;
+                        if (fg.Steering) { camYaw -= (p.X - fg.Last.X) / W * YawPerWidth; camPitch += (p.Y - fg.Last.Y) / H * PitchPerHeight; }
+                    }
+                    break;
+                }
+                case Role.Camera:
+                    camYaw -= (p.X - fg.Last.X) / W * YawPerWidth;
+                    camPitch += (p.Y - fg.Last.Y) / H * PitchPerHeight;
+                    break;
+            }
+            fg.Last = p;
+            next[i] = fg;
+        }
+        fingers = next; fingerCount = n;
 
-                // ---------------- action / menu buttons ----------------
-                if (fightMode)
-                {
-                    if (InCircle(p, 0)) tLight = true;
-                    else if (InCircle(p, 1)) tHeavy = true;
-                    else if (InCircle(p, 2)) tDodge = true;
-                    else if (InCircle(p, 3)) tBlockHeld = true;
-                    else if (InCircle(p, 4)) tSprintHeld = true;
-                    else if (InCircle(p, 5)) tInteract = true;
-                    else if (InCircle(p, 8)) tPause = true;
-                }
-                else
-                {
-                    if (InCircle(p, 6)) tConfirm = true;
-                    else if (InCircle(p, 7)) tBack = true;
-                }
-
-                // ---------------- camera drag (fight mode, upper screen) ----------------
-                if (fightMode && p.Y < GetScreenHeight() * 0.62f)
-                {
-                    if (had[i]) { tCamYaw -= (p.X - prev[i].X) * 0.0035f; tCamPitch += (p.Y - prev[i].Y) * 0.0026f; }
-                }
-                if (i < MaxPts) { prev[i] = p; had[i] = true; }
+        // ---------------- FOCUS: tap toggles "armed"; stays on through the slow-motion strike it starts ----------------
+        if (!fightMode) { focusArmed = false; focusSeen = false; }
+        else
+        {
+            if (rFocus && !pFocus)
+            {
+                if (focusArmed) focusArmed = false;
+                else if (CanFocus()) { focusArmed = true; focusSeen = false; armedFor = 0; }
+            }
+            if (focusArmed)
+            {
+                bool active = Game.I != null && Game.I.FocusActive;
+                if (active) focusSeen = true;
+                else if (focusSeen) focusArmed = false;                 // the strike played out
+                else if ((armedFor += GetFrameTime()) > ArmTimeout || !CanFocus()) focusArmed = false;
             }
         }
-        for (int i = n; i < MaxPts; i++) had[i] = false;
 
-        // merge into the input frame
-        f.Light |= tLight; f.Heavy |= tHeavy; f.Dodge |= tDodge; f.Interact |= tInteract;
+        // merge into the input frame: taps on the rising edge, holds while held
+        f.Light |= rLight && !pLight; f.Heavy |= rHeavy && !pHeavy; f.Dodge |= rDodge && !pDodge;
+        f.Interact |= rInteract && !pInteract; f.Pause |= rPause && !pPause;
+        f.Confirm |= rConfirm && !pConfirm; f.Back |= rBack && !pBack;
+        f.Up |= rUp && !pUp; f.Down |= rDown && !pDown; f.Left |= rLeft && !pLeft; f.Right |= rRight && !pRight;
         f.BlockHeld |= tBlockHeld; f.Sprint |= tSprintHeld;
-        f.Pause |= tPause; f.Confirm |= tConfirm; f.Back |= tBack;
-        f.Up |= tUp; f.Down |= tDown; f.Left |= tLeft; f.Right |= tRight;
-        f.CamYaw += tCamYaw; f.CamPitch += tCamPitch;
+        f.Focus |= focusArmed;
+        f.CamYaw += camYaw; f.CamPitch += camPitch;
+    }
+
+    static bool FingerHasRole(Role r)
+    {
+        for (int k = 0; k < fingerCount; k++) if (fingers[k].Role == r) return true;
+        return false;
     }
 
     // ---------------------------------------------------------------- overlay drawing (called from GameUI.Draw)
     public static void Draw()
     {
-        float s = S;
-        int a = 66, a2 = 40;                       // overlay alphas
-        Color back = new(18, 20, 26, a);
-        Color edge = new(235, 235, 245, a + 30);
+        Color back = new(18, 20, 26, 66);
+        Color edge = new(235, 235, 245, 96);
 
-        // thumb-stick
-        Vector2 st = StickPos; float r = StickR;
-        DrawCircle((int)st.X, (int)st.Y, r, back);
-        DrawCircleLines((int)st.X, (int)st.Y, r, edge);
-        DrawCircleLines((int)st.X, (int)st.Y, r * 0.45f, new(edge.R, edge.G, edge.B, (byte)(edge.A - 10)));
+        // movement joystick: rests bottom-left, follows the thumb while held
+        Vector2 b = stickHeld ? stickBase : StickRest;
+        Vector2 knob = stickHeld ? stickKnob : b;
+        float r = StickR;
+        DrawCircle((int)b.X, (int)b.Y, r, back);
+        DrawCircleLines((int)b.X, (int)b.Y, r, edge);
+        DrawCircle((int)knob.X, (int)knob.Y, r * 0.42f, new Color((byte)235, (byte)235, (byte)245, (byte)(stickHeld ? 120 : 70)));
+        DrawCircleLines((int)knob.X, (int)knob.Y, r * 0.42f, edge);
 
-        void Btn(int i, string label, bool held, Color accent)
+        void Btn(int i, bool held, Color accent, bool dim = false)
         {
             Vector2 p = BtnPos(i); float br = BtnR(i);
             Color fill = held ? new Color(accent.R, accent.G, accent.B, (byte)120) : back;
-            DrawCircle((int)p.X, (int)p.Y, br, fill);
+            DrawCircleV(p, br, fill);
             DrawCircleLines((int)p.X, (int)p.Y, br, held ? accent : edge);
-            int fs = (int)(br * 0.62f);
-            int tw = MeasureText(label, fs);
-            DrawText(label, (int)(p.X - tw / 2f), (int)(p.Y - fs / 2f), fs, new Color((byte)240, (byte)240, (byte)250, (byte)210));
+            // solid colours: the symbols are built from overlapping shapes, and see-through ones would show bright seams
+            Icon(i, p, br * 0.56f, dim ? new Color((byte)105, (byte)108, (byte)118, (byte)255) : new Color((byte)232, (byte)232, (byte)240, (byte)255));
         }
 
         if (menuMode)
         {
-            Btn(6, "OK", tConfirm, new Color((byte)120, (byte)220, (byte)130, (byte)255));
-            Btn(7, "BACK", tBack, new Color((byte)230, (byte)140, (byte)120, (byte)255));
+            Btn(BtnOk, rConfirm, new Color((byte)120, (byte)220, (byte)130, (byte)255));
+            Btn(BtnBack, rBack, new Color((byte)230, (byte)140, (byte)120, (byte)255));
         }
         else
         {
-            Btn(0, "PUNCH", tLight, new Color((byte)230, (byte)190, (byte)90, (byte)255));
-            Btn(1, "KICK", tHeavy, new Color((byte)230, (byte)140, (byte)120, (byte)255));
-            Btn(2, "DODGE", tDodge, new Color((byte)140, (byte)190, (byte)240, (byte)255));
-            Btn(3, "BLOCK", tBlockHeld, new Color((byte)170, (byte)170, (byte)220, (byte)255));
-            Btn(4, "RUN", tSprintHeld, new Color((byte)140, (byte)220, (byte)190, (byte)255));
-            Btn(5, "USE", tInteract, new Color((byte)200, (byte)200, (byte)200, (byte)255));
-            Btn(8, "II", tPause, edge);
-            if (s > 0) DrawText("drag upper screen = camera", (int)(GetScreenWidth() * 0.03f), (int)(GetScreenHeight() * 0.045f),
-                (int)(s * 0.022f), new Color((byte)255, (byte)255, (byte)255, (byte)60));
+            Btn(BtnPunch, rLight, new Color((byte)230, (byte)190, (byte)90, (byte)255));
+            Btn(BtnKick, rHeavy, new Color((byte)230, (byte)140, (byte)120, (byte)255));
+            Btn(BtnDodge, rDodge, new Color((byte)140, (byte)190, (byte)240, (byte)255));
+            Btn(BtnBlock, tBlockHeld, new Color((byte)170, (byte)170, (byte)220, (byte)255));
+            Btn(BtnRun, tSprintHeld, new Color((byte)140, (byte)220, (byte)190, (byte)255));
+            Btn(BtnUse, rInteract, new Color((byte)200, (byte)200, (byte)200, (byte)255));
+            // FOCUS lights up gold while armed, and is dimmed when the focus bar is too low to use it
+            Btn(BtnFocus, focusArmed, new Color((byte)255, (byte)200, (byte)70, (byte)255), dim: !focusArmed && !CanFocus());
+            Btn(BtnPause, rPause, edge);
+        }
+    }
+
+    // ---------------------------------------------------------------- button symbols
+    // Drawn from raylib shapes (no image files), centred on c, about 2*u across.
+    // The action buttons show a stick fighter doing the move, in the style of the game's fighters:
+    //   PUNCH straight punch . KICK high kick . DODGE faded figure where you stood, arrow, you ducked out of the way
+    //   BLOCK forearms up over the face, a hit glancing off . RUN sprinting runner . USE crouching to lift a crate
+    //   FOCUS hourglass with sand (slow motion) . PAUSE bars . OK tick . BACK arrow
+    static void Icon(int i, Vector2 c, float u, Color col)
+    {
+        float t = MathF.Max(2f, u * 0.22f);                     // stroke width
+        Vector2 P(float x, float y) => new(c.X + x * u, c.Y + y * u);
+        Color ink = col;                                         // what L and Head draw with (DODGE swaps it for the faded figure)
+        void L(float x0, float y0, float x1, float y1, float w = 1f)    // rounded stroke, w = width multiplier
+        {
+            float tw = t * w;
+            DrawLineEx(P(x0, y0), P(x1, y1), tw, ink); DrawCircleV(P(x0, y0), tw / 2, ink); DrawCircleV(P(x1, y1), tw / 2, ink);
+        }
+        void Head(float x, float y) => DrawCircleV(P(x, y), u * 0.3f, ink);
+        void ArcArrow(float cx, float cy, float rad, float a0, float a1)   // clockwise arc with an arrowhead at a1 (degrees)
+        {
+            DrawRing(P(cx, cy), u * rad - t * 0.45f, u * rad + t * 0.45f, a0, a1, 18, col);
+            float a = a1 * MathF.PI / 180f;
+            Vector2 tip = P(cx + MathF.Cos(a) * rad, cy + MathF.Sin(a) * rad);
+            Vector2 dir = Vector2.Normalize(new Vector2(-MathF.Sin(a), MathF.Cos(a)));
+            Vector2 nrm = new(-dir.Y, dir.X);
+            Tri(tip + dir * u * 0.42f, tip + nrm * u * 0.33f, tip - nrm * u * 0.33f);
+        }
+        void Tri(Vector2 a, Vector2 b, Vector2 d)              // raylib wants counter-clockwise on screen
+        {
+            float cross = (b.X - a.X) * (d.Y - a.Y) - (b.Y - a.Y) * (d.X - a.X);
+            if (cross > 0) (b, d) = (d, b);
+            DrawTriangle(a, b, d, col);
+        }
+        void Box(float x0, float y0, float x1, float y1, float round, Color? k = null) =>
+            DrawRectangleRounded(new Rectangle(c.X + x0 * u, c.Y + y0 * u, (x1 - x0) * u, (y1 - y0) * u), round, 8, k ?? col);
+
+        switch (i)
+        {
+            case BtnPunch:   // stick fighter throwing a straight punch to the right
+                Head(-0.55f, -0.95f);
+                L(-0.6f, -0.55f, -0.72f, 0.2f, 1.3f);                                 // torso, leaning in
+                L(-0.6f, -0.4f, 0.65f, -0.45f, 1.3f);                                 // punching arm, straight
+                DrawCircleV(P(0.78f, -0.45f), u * 0.26f, col);                        // fist
+                L(-0.6f, -0.4f, -0.95f, -0.05f); L(-0.95f, -0.05f, -0.55f, -0.2f);   // guard arm
+                L(-0.72f, 0.2f, -0.25f, 1.0f, 1.3f); L(-0.72f, 0.2f, -1.05f, 1.0f, 1.3f);   // stance
+                L(1.2f, -0.75f, 1.45f, -0.9f, 0.7f); L(1.25f, -0.45f, 1.55f, -0.45f, 0.7f); L(1.2f, -0.15f, 1.45f, 0f, 0.7f);  // impact
+                break;
+            case BtnKick:    // stick fighter throwing a high side kick to the right
+                Head(-0.85f, -0.95f);
+                L(-0.7f, -0.55f, -0.35f, 0.2f, 1.3f);                                 // torso leaning back
+                L(-0.6f, -0.35f, -1.15f, -0.05f); L(-0.6f, -0.35f, -0.2f, -0.75f);   // arms
+                L(-0.35f, 0.2f, -0.75f, 1.2f, 1.3f);                                  // standing leg
+                L(-0.35f, 0.2f, 0.75f, -0.35f, 1.5f);                                 // kicking leg
+                L(0.75f, -0.35f, 0.95f, -0.75f, 1.2f);                                // foot
+                L(1.2f, -0.05f, 1.45f, 0.1f, 0.7f); L(1.15f, 0.25f, 1.4f, 0.5f, 0.7f); L(1.3f, -0.45f, 1.55f, -0.4f, 0.7f);  // impact
+                break;
+            case BtnDodge:   // a faded figure where you stood, an arrow over the top, you ducked low out of the way
+                ink = new Color((byte)(col.R * 0.45f), (byte)(col.G * 0.45f), (byte)(col.B * 0.5f), (byte)255);
+                Head(-0.8f, -0.9f); L(-0.8f, -0.55f, -0.8f, 0.35f, 1.3f);
+                L(-0.8f, 0.35f, -1.1f, 1.1f, 1.3f); L(-0.8f, 0.35f, -0.5f, 1.1f, 1.3f);
+                L(-0.8f, -0.35f, -1.15f, 0.05f); L(-0.8f, -0.35f, -0.45f, 0.05f);
+                ink = col;
+                Head(0.8f, 0.15f);
+                L(0.6f, 0.35f, 0.15f, 0.65f, 1.3f);                                   // back, bent low
+                L(0.15f, 0.65f, 0.6f, 0.85f, 1.3f); L(0.6f, 0.85f, 0.55f, 1.15f, 1.3f);
+                L(0.15f, 0.65f, -0.15f, 1.15f, 1.3f);
+                L(0.5f, 0.45f, 0.95f, 0.7f);
+                ArcArrow(0f, -0.1f, 0.72f, 200f, 320f);
+                break;
+            case BtnBlock:   // front view, both forearms up over the face, a hit glancing off the guard
+                Head(0f, -0.7f);
+                L(0f, -0.3f, 0f, 0.45f, 1.3f);
+                L(0f, 0.45f, -0.45f, 1.15f, 1.3f); L(0f, 0.45f, 0.45f, 1.15f, 1.3f);
+                L(-0.05f, -0.3f, -0.55f, -0.05f, 1.1f); L(-0.55f, -0.05f, -0.35f, -1.05f, 1.2f);
+                L(0.05f, -0.3f, 0.55f, -0.05f, 1.1f); L(0.55f, -0.05f, 0.35f, -1.05f, 1.2f);
+                L(1.0f, -0.95f, 1.3f, -1.1f, 0.7f); L(1.05f, -0.6f, 1.45f, -0.6f, 0.7f); L(1.0f, -0.25f, 1.3f, -0.1f, 0.7f);
+                break;
+            case BtnRun:     // side view runner leaning into a sprint, with speed lines
+                Head(0.35f, -0.95f);
+                L(0.2f, -0.6f, -0.1f, 0.15f, 1.3f);
+                L(-0.1f, 0.15f, 0.4f, 0.45f, 1.3f); L(0.4f, 0.45f, 0.3f, 1.05f, 1.3f);
+                L(-0.1f, 0.15f, -0.45f, 0.6f, 1.3f); L(-0.45f, 0.6f, -0.95f, 0.5f, 1.3f);
+                L(0.15f, -0.45f, 0.5f, -0.2f); L(0.5f, -0.2f, 0.7f, -0.55f);
+                L(0.15f, -0.45f, -0.25f, -0.2f); L(-0.25f, -0.2f, -0.55f, -0.45f);
+                L(-1.45f, -0.55f, -0.9f, -0.55f, 0.8f); L(-1.55f, -0.15f, -0.95f, -0.15f, 0.8f);
+                break;
+            case BtnUse:     // pick up / throw: crouching figure lifting a crate, arrow up
+                Head(-0.55f, -0.55f);
+                L(-0.6f, -0.2f, -0.7f, 0.45f, 1.3f);
+                L(-0.7f, 0.45f, -0.25f, 0.6f, 1.3f); L(-0.25f, 0.6f, -0.4f, 1.1f, 1.3f);
+                L(-0.7f, 0.45f, -0.95f, 1.1f, 1.3f);
+                L(-0.6f, -0.05f, 0.1f, 0.25f);
+                Box(0.1f, 0f, 0.9f, 0.75f, 0.15f);
+                Box(0.18f, 0.08f, 0.82f, 0.67f, 0.15f, new Color((byte)44, (byte)48, (byte)60, (byte)255));
+                L(0.18f, 0.08f, 0.82f, 0.67f, 0.5f);
+                L(0.5f, -0.3f, 0.5f, -0.95f);
+                Tri(P(0.5f, -1.35f), P(0.15f, -0.85f), P(0.85f, -0.85f));
+                break;
+            case BtnFocus:   // hourglass with sand running = slow motion
+                L(-0.75f, -1.0f, 0.75f, -1.0f, 1.2f); L(-0.75f, 1.0f, 0.75f, 1.0f, 1.2f);
+                L(-0.55f, -0.95f, -0.08f, 0f, 0.6f); L(0.55f, -0.95f, 0.08f, 0f, 0.6f);
+                L(-0.08f, 0f, -0.55f, 0.95f, 0.6f); L(0.08f, 0f, 0.55f, 0.95f, 0.6f);
+                Tri(P(-0.32f, -0.45f), P(0.32f, -0.45f), P(0f, -0.08f));
+                Tri(P(-0.45f, 0.88f), P(0.45f, 0.88f), P(0f, 0.45f));
+                L(0f, -0.05f, 0f, 0.5f, 0.35f);
+                break;
+            case BtnPause:
+                Box(-0.55f, -0.65f, -0.15f, 0.65f, 0.3f);
+                Box(0.15f, -0.65f, 0.55f, 0.65f, 0.3f);
+                break;
+            case BtnOk:      // tick
+                L(-0.6f, 0.05f, -0.15f, 0.5f); L(-0.15f, 0.5f, 0.65f, -0.45f);
+                break;
+            case BtnBack:    // arrow left
+                L(0.65f, 0f, -0.3f, 0f);
+                Tri(P(-0.75f, 0f), P(-0.15f, -0.5f), P(-0.15f, 0.5f));
+                break;
         }
     }
 

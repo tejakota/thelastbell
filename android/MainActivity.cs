@@ -36,11 +36,93 @@ public class MainActivity : NativeActivity
     protected override void OnCreate(Bundle savedInstanceState)
     {
         GamePaths.Root = FilesDir.AbsolutePath;   // == raylib's internalDataPath
+        DeviceScreen.Aspect = MeasureAspect();     // read by Program.Main before InitWindow
+
+        // draw edge to edge, including beside a camera notch (Android 9+); Touch keeps its buttons clear of it
+        if (OperatingSystem.IsAndroidVersionAtLeast(28))
+        {
+            var lp = Window.Attributes;
+            lp.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+            Window.Attributes = lp;
+        }
         _keepAlive = RunGame;
         raylib_android_set_game_main(Marshal.GetFunctionPointerForDelegate(_keepAlive));
 
         base.OnCreate(savedInstanceState);         // loads libraylib.so, starts android_main
         Window.AddFlags(WindowManagerFlags.KeepScreenOn);
+        HideSystemBars();
+    }
+
+    // ---------------------------------------------------------------- full screen
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        HideSystemBars();          // they come back after a swipe, a dialog or returning to the app
+        ReadNotch();
+    }
+
+    /// <summary>Hides the status and navigation bars (a swipe from the edge shows them briefly).</summary>
+    private void HideSystemBars()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            Window.SetDecorFitsSystemWindows(false);
+            var c = Window.InsetsController;
+            if (c != null)
+            {
+                c.Hide(WindowInsets.Type.SystemBars());
+                c.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+            }
+        }
+        else
+        {
+#pragma warning disable CS0618, CA1422 // the pre-Android-11 way
+            Window.DecorView.SystemUiVisibility = (StatusBarVisibility)(
+                SystemUiFlags.ImmersiveSticky | SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation |
+                SystemUiFlags.LayoutStable | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation);
+#pragma warning restore CS0618, CA1422
+        }
+    }
+
+    /// <summary>Long side / short side of the whole physical screen, whatever way up the activity started.</summary>
+    private float MeasureAspect()
+    {
+        try
+        {
+            int w, h;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var b = WindowManager.MaximumWindowMetrics.Bounds;
+                w = b.Width(); h = b.Height();
+            }
+            else
+            {
+#pragma warning disable CS0618, CA1422
+                var dm = new Android.Util.DisplayMetrics();
+                WindowManager.DefaultDisplay.GetRealMetrics(dm);
+#pragma warning restore CS0618, CA1422
+                w = dm.WidthPixels; h = dm.HeightPixels;
+            }
+            int lo = Math.Min(w, h), hi = Math.Max(w, h);
+            return lo > 0 ? (float)hi / lo : 0f;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("LastBell: could not measure the screen: " + e.Message);
+            return 0f;
+        }
+    }
+
+    /// <summary>Tells Touch how much of the left / right edge a camera notch covers.</summary>
+    private void ReadNotch()
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(28)) return;
+        var cut = Window.DecorView.RootWindowInsets?.DisplayCutout;
+        int width = Window.DecorView.Width;
+        if (cut == null || width <= 0) { DeviceScreen.SafeLeft = DeviceScreen.SafeRight = 0; return; }
+        DeviceScreen.SafeLeft = (float)cut.SafeInsetLeft / width;
+        DeviceScreen.SafeRight = (float)cut.SafeInsetRight / width;
     }
 
     /// <summary>Runs on the android_main thread, called by the native shim.</summary>
@@ -52,7 +134,8 @@ public class MainActivity : NativeActivity
     }
 
     // ---------------------------------------------------------------- first-launch asset unpack
-    private const string UnpackStamp = "v1.0.1";   // bump when assets change
+    private const string UnpackStamp = "v1.0.2";   // bump when assets change (1.0.1 installs hold an empty unpack)
+    private const string ApkAssetDir = "lastbell";   // see the AndroidAsset Link in LastBell.Android.csproj
 
     private static void UnpackAssets()
     {
@@ -61,12 +144,14 @@ public class MainActivity : NativeActivity
             var ctx = Application.Context;
             string dst = Path.Combine(GamePaths.Root, "assets");
             string stamp = Path.Combine(dst, ".unpacked");
-            if (File.Exists(stamp) && File.ReadAllText(stamp) == UnpackStamp) return;
+            if (File.Exists(stamp) && File.ReadAllText(stamp) == UnpackStamp && File.Exists(Path.Combine(dst, "body.lbm"))) return;
 
             Console.WriteLine("LastBell: unpacking game assets to " + dst);
-            CopyTree(ctx, "assets", dst);
+            CopyTree(ctx, ApkAssetDir, dst);
             Directory.CreateDirectory(dst);
-            File.WriteAllText(stamp, UnpackStamp);
+            // only mark the unpack done if the character mesh really arrived, so a bad unpack retries next launch
+            if (File.Exists(Path.Combine(dst, "body.lbm"))) File.WriteAllText(stamp, UnpackStamp);
+            else Console.WriteLine("LastBell: asset unpack found no body.lbm in the APK's " + ApkAssetDir + "/ folder");
             Console.WriteLine("LastBell: asset unpack done");
         }
         catch (Exception e)

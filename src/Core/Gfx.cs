@@ -109,8 +109,15 @@ public static unsafe class Gfx
         {
             Rlgl.EnableFramebuffer(shadowRT.Id);
             // a colour attachment keeps the framebuffer complete on every driver (clears are skipped on depth-only FBOs on some)
-            shadowRT.Texture.Id = Rlgl.LoadTexture(null, ShadowRes, ShadowRes, PixelFormat.UncompressedGrayscale, 1);
-            shadowRT.Texture.Mipmaps = 1; shadowRT.Texture.Format = PixelFormat.UncompressedGrayscale;
+            // GLES 3 (Android): raylib uploads GRAYSCALE as GL_LUMINANCE, which is not colour-renderable there, so the
+            // framebuffer comes back incomplete and shadows silently switch off. RGBA8 is renderable everywhere.
+#if LASTBELL_ANDROID
+            const PixelFormat colFmt = PixelFormat.UncompressedR8G8B8A8;
+#else
+            const PixelFormat colFmt = PixelFormat.UncompressedGrayscale;
+#endif
+            shadowRT.Texture.Id = Rlgl.LoadTexture(null, ShadowRes, ShadowRes, colFmt, 1);
+            shadowRT.Texture.Mipmaps = 1; shadowRT.Texture.Format = colFmt;
             Rlgl.FramebufferAttach(shadowRT.Id, shadowRT.Texture.Id, 0, 100, 0);
             shadowRT.Depth.Id = Rlgl.LoadTextureDepth(ShadowRes, ShadowRes, 0);
             shadowRT.Depth.Width = ShadowRes; shadowRT.Depth.Height = ShadowRes; shadowRT.Depth.Mipmaps = 1;

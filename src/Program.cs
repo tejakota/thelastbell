@@ -45,14 +45,25 @@ public static class Program
         bool gallery = args.Length > 0 && args[0] == "--gallery";
         Settings.Load();
         SetConfigFlags(gallery ? ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint | ConfigFlags.ResizableWindow : Settings.WindowFlags);
+#if LASTBELL_ANDROID
+        // Open the window at the phone's own shape (a 1280x720 window gets pillarboxed: black bars left and
+        // right on today's ~20:9 phones). 720 rows keeps the HUD's text the size it has on desktop, and the
+        // GPU scales it up to the panel. Unknown shape: 0x0 = raylib takes the full native resolution.
+        float aspect = DeviceScreen.Aspect;
+        int winH = aspect > 1f ? 720 : 0, winW = aspect > 1f ? (int)MathF.Round(720 * aspect) : 0;
+        InitWindow(winW, winH, "LAST BELL");
+#else
         InitWindow(gallery ? 1600 : 1280, gallery ? 900 : 720, "LAST BELL");
+#endif
         SetExitKey(KeyboardKey.Null);
         {   // the window and taskbar icon (assets/icon.png; the .exe's own icon is LastBell.ico, set in LastBell.csproj)
             var iconPath = Path.Combine(GamePaths.Root, "assets", "icon.png");
             if (File.Exists(iconPath)) { var icon = LoadImage(iconPath); SetWindowIcon(icon); UnloadImage(icon); }
         }
         Gfx.Init();
-        if (!gallery) { if (Settings.Fullscreen) ToggleBorderlessWindowed(); }
+#if !LASTBELL_ANDROID
+        if (!gallery) { if (Settings.Fullscreen) ToggleBorderlessWindowed(); }   // Android is always full screen
+#endif
         int xi0 = Array.IndexOf(args, "--export-skeleton");
         if (xi0 < 0 && !args.Contains("--procedural-skin")) Skin.LoadAsset(Path.Combine(GamePaths.Root, "assets", "body.lbm"));
         if (!args.Contains("--no-clips")) Clips.Load(Path.Combine(GamePaths.Root, "assets", "clips.lbc"));

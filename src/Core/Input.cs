@@ -26,7 +26,14 @@ public static class Inp
         if (IsKeyDown(KeyboardKey.D)) mx += 1;
         if (IsKeyDown(KeyboardKey.A)) mx -= 1;
 
-        if (fightMode)
+#if LASTBELL_ANDROID
+        // raylib maps the first finger to the left mouse button and the mouse position, so the mouse
+        // path would punch on every first touch and turn the camera with the thumb-stick: Touch owns it
+        const bool useMouse = false;
+#else
+        const bool useMouse = true;
+#endif
+        if (fightMode && useMouse)
         {
             var md = GetMouseDelta();
             f.CamYaw -= md.X * MouseSens;
@@ -38,14 +45,14 @@ public static class Inp
             if (IsKeyDown(KeyboardKey.Down)) f.CamPitch += k * 0.5f;
         }
 
-        f.Light = IsKeyPressed(KeyboardKey.J) || IsMouseButtonPressed(MouseButton.Left);
-        f.Heavy = IsKeyPressed(KeyboardKey.K) || IsMouseButtonPressed(MouseButton.Right);
+        f.Light = IsKeyPressed(KeyboardKey.J) || useMouse && IsMouseButtonPressed(MouseButton.Left);
+        f.Heavy = IsKeyPressed(KeyboardKey.K) || useMouse && IsMouseButtonPressed(MouseButton.Right);
         f.Dodge = IsKeyPressed(KeyboardKey.Space);
-        f.BlockHeld = IsKeyDown(KeyboardKey.LeftControl) || IsKeyDown(KeyboardKey.L) || IsKeyDown(KeyboardKey.C) || IsMouseButtonDown(MouseButton.Middle);
+        f.BlockHeld = IsKeyDown(KeyboardKey.LeftControl) || IsKeyDown(KeyboardKey.L) || IsKeyDown(KeyboardKey.C) || useMouse && IsMouseButtonDown(MouseButton.Middle);
         f.Sprint = IsKeyDown(KeyboardKey.LeftShift) || IsKeyDown(KeyboardKey.RightShift);
         f.Walk = IsKeyDown(KeyboardKey.LeftAlt) || IsKeyDown(KeyboardKey.CapsLock);
         f.Interact = IsKeyPressed(KeyboardKey.E) || IsKeyPressed(KeyboardKey.F);
-        f.Focus = IsKeyDown(KeyboardKey.Q) || IsKeyDown(KeyboardKey.R) || IsMouseButtonDown(MouseButton.Side);
+        f.Focus = IsKeyDown(KeyboardKey.Q) || IsKeyDown(KeyboardKey.R) || useMouse && IsMouseButtonDown(MouseButton.Side);
         f.Pause = IsKeyPressed(KeyboardKey.Escape) || IsKeyPressed(KeyboardKey.P);
         f.Confirm = IsKeyPressed(KeyboardKey.Enter) || IsKeyPressed(KeyboardKey.KpEnter) || (!fightMode && IsKeyPressed(KeyboardKey.Space));
         f.Back = IsKeyPressed(KeyboardKey.Escape) || IsKeyPressed(KeyboardKey.Backspace);
