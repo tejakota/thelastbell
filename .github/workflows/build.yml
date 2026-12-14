@@ -287,14 +287,27 @@ jobs:
           git checkout --detach -q 'FETCH_HEAD^{commit}'
           echo "Checked out: $(git log -1 --oneline)"
 
-      # ubuntu-latest ships a working Android SDK with sdkmanager on PATH
-      # (ANDROID_SDK_ROOT=/usr/local/lib/android/sdk). android-actions/setup-android
-      # is currently broken on hosted runners ("Failed to find package 'tools'").
+      # ubuntu-latest ships an Android SDK (ANDROID_SDK_ROOT=/usr/local/lib/android/sdk)
+      # but sdkmanager is not necessarily on PATH, so locate it explicitly.
+      # (android-actions/setup-android is currently broken on hosted runners.)
       - name: Install Android platform, build-tools and NDK
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" >/dev/null
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            for d in "$SDK"/cmdline-tools/*/bin "$SDK"/cmdline-tools/bin; do
+              if [ -x "$d/sdkmanager" ]; then SDKM="$d/sdkmanager"; break; fi
+            done
+          fi
+          if [ -z "$SDKM" ]; then
+            echo "sdkmanager not found; SDK layout:"; ls -R "$SDK/cmdline-tools" 2>/dev/null | head -30
+            exit 1
+          fi
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" >/dev/null
+          echo "ANDROID_NDK=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       # .NET Android needs a full JDK (with jar/javac); pick the runner's JDK 17.
       - name: Select JDK
