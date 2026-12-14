@@ -4,3 +4,4 @@ obj/
 .vscode/
 *.user
 lastbell_settings.txt
+android/jniLibs/

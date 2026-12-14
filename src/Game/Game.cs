@@ -788,7 +788,7 @@ public partial class Game
     }
 
     // ---------------------------------------------------------------- save
-    string SavePath => Path.Combine(AppContext.BaseDirectory, "lastbell_save.txt");
+    string SavePath => Path.Combine(GamePaths.Root, "lastbell_save.txt");
     void LoadSave()
     {
         try

@@ -48,14 +48,14 @@ public static class Program
         InitWindow(gallery ? 1600 : 1280, gallery ? 900 : 720, "LAST BELL");
         SetExitKey(KeyboardKey.Null);
         {   // the window and taskbar icon (assets/icon.png; the .exe's own icon is LastBell.ico, set in LastBell.csproj)
-            var iconPath = Path.Combine(AppContext.BaseDirectory, "assets", "icon.png");
+            var iconPath = Path.Combine(GamePaths.Root, "assets", "icon.png");
             if (File.Exists(iconPath)) { var icon = LoadImage(iconPath); SetWindowIcon(icon); UnloadImage(icon); }
         }
         Gfx.Init();
         if (!gallery) { if (Settings.Fullscreen) ToggleBorderlessWindowed(); }
         int xi0 = Array.IndexOf(args, "--export-skeleton");
-        if (xi0 < 0 && !args.Contains("--procedural-skin")) Skin.LoadAsset(Path.Combine(AppContext.BaseDirectory, "assets", "body.lbm"));
-        if (!args.Contains("--no-clips")) Clips.Load(Path.Combine(AppContext.BaseDirectory, "assets", "clips.lbc"));
+        if (xi0 < 0 && !args.Contains("--procedural-skin")) Skin.LoadAsset(Path.Combine(GamePaths.Root, "assets", "body.lbm"));
+        if (!args.Contains("--no-clips")) Clips.Load(Path.Combine(GamePaths.Root, "assets", "clips.lbc"));
         int xi = Array.IndexOf(args, "--export-skeleton");
         if (xi >= 0)
         {

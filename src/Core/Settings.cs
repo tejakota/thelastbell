@@ -27,7 +27,7 @@ public static class Settings
     public static readonly float[] ScaleSteps = { 0.5f, 0.67f, 0.75f, 0.85f, 1f };
     public static readonly int[] FpsSteps = { 30, 60, 120, 144, 0 };
 
-    static string FilePath => Path.Combine(AppContext.BaseDirectory, "lastbell_settings.txt");
+    static string FilePath => Path.Combine(GamePaths.Root, "lastbell_settings.txt");
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static void Apply(Preset p)

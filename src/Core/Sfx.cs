@@ -205,7 +205,7 @@ public static unsafe class Sfx
 
     static void LoadRecorded()
     {
-        string root = Path.Combine(AppContext.BaseDirectory, "assets", "sounds");
+        string root = Path.Combine(GamePaths.Root, "assets", "sounds");
         if (!Directory.Exists(root)) return;
         foreach (var f in Directory.GetFiles(root, "*.wav", SearchOption.AllDirectories).OrderBy(x => x))
         {

@@ -49,9 +49,22 @@ public static unsafe class Gfx
     public const int Plain = 0, Concrete = 1, Grass = 2, Tiles = 3, Asphalt = 4, Planks = 5, Dirt = 6,
         Brick = 7, Metal = 8, Unlit = 9, NightWindows = 11, DayWindows = 12;
 
+#if LASTBELL_ANDROID
+    /// <summary>The game's shaders are written in desktop GLSL 330; Android's GLES 3.0 speaks
+    /// nearly the same language, but needs its own version header and an explicit float precision.</summary>
+    static string FixGlsl(string src)
+    {
+        src = src.Replace("#version 330\n", "#version 300 es\nprecision highp float;\n");
+        src = src.Replace("uniform sampler2D shadowMap;", "uniform highp sampler2D shadowMap;");
+        return src;
+    }
+#else
+    static string FixGlsl(string src) => src;
+#endif
+
     public static void Init()
     {
-        Lit = LoadShaderFromMemory(Shaders.Vs, Shaders.Fs);
+        Lit = LoadShaderFromMemory(FixGlsl(Shaders.Vs), FixGlsl(Shaders.Fs));
         Lit.Locs[(int)ShaderLocationIndex.MatrixModel] = GetShaderLocation(Lit, "matModel");
         Lit.Locs[(int)ShaderLocationIndex.MatrixNormal] = GetShaderLocation(Lit, "matNormal");
         lViewPos = GetShaderLocation(Lit, "viewPos");
@@ -73,7 +86,7 @@ public static unsafe class Gfx
         MCone = Make(GenMeshCone(0.5f, 1f, 16));
         for (int i = 0; i < TaperRatios.Length; i++) MTaper[i] = Make(MakeTaper(TaperRatios[i]));
 
-        Depth = LoadShaderFromMemory(Shaders.DepthVs, Shaders.DepthFs);
+        Depth = LoadShaderFromMemory(FixGlsl(Shaders.DepthVs), FixGlsl(Shaders.DepthFs));
         matLit = LoadMaterialDefault(); matLit.Shader = Lit;
         matDepth = LoadMaterialDefault(); matDepth.Shader = Depth;
         lLightVP = GetShaderLocation(Lit, "lightVP");

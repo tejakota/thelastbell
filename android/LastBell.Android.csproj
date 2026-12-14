@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>LastBell.Android</AssemblyName>
+    <RootNamespace>LastBell</RootNamespace>
+    <ApplicationId>com.tejakota.lastbell</ApplicationId>
+    <AndroidVersionCode>1</AndroidVersionCode>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <DefineConstants>$(DefineConstants);LASTBELL_ANDROID</DefineConstants>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!-- The whole game, shared with the desktop build. -->
+  <ItemGroup>
+    <Compile Include="../src/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Raylib-cs" Version="8.1.0" />
+  </ItemGroup>
+
+  <!-- Game assets, packed into the APK's assets/ folder; MainActivity unpacks them
+       to the app's files dir on first launch (the game reads them with File IO). -->
+  <ItemGroup>
+    <AndroidAsset Include="../assets/**/*.*" Link="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- libraylib.so built by android/build_native.sh (raylib 6.0 + native_app_glue + shim). -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="jniLibs/arm64-v8a/libraylib.so" Abi="arm64-v8a" />
+  </ItemGroup>
+
+</Project>

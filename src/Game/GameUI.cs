@@ -156,6 +156,7 @@ public partial class Game
                 DrawSettings(); break;
         }
         Auto?.AfterDraw(this);
+        Touch.Draw();
         EndDrawing();
     }
 

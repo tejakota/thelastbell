@@ -78,6 +78,8 @@ public static class Inp
             f.Right |= IsGamepadButtonPressed(0, GamepadButton.LeftFaceRight);
         }
 
+        Touch.Frame(ref f, fightMode, ref mx, ref my);
+
         var m = new Vector2(mx, my);
         if (m.Length() > 1) m = Vector2.Normalize(m);
         f.Move = m;
