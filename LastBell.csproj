@@ -17,6 +17,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- the Android port lives in android/ and builds from its own project file -->
+    <Compile Remove="android/**" />
+    <None Remove="android/**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- raylib 6.0 bindings; the NuGet package ships the native raylib library for Windows/Linux/macOS -->
     <PackageReference Include="Raylib-cs" Version="8.1.0" />
   </ItemGroup>

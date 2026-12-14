@@ -287,9 +287,9 @@ jobs:
           git checkout --detach -q 'FETCH_HEAD^{commit}'
           echo "Checked out: $(git log -1 --oneline)"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # ubuntu-latest ships a working Android SDK with sdkmanager on PATH
+      # (ANDROID_SDK_ROOT=/usr/local/lib/android/sdk). android-actions/setup-android
+      # is currently broken on hosted runners ("Failed to find package 'tools'").
       - name: Install Android platform, build-tools and NDK
         run: |
           set -euo pipefail
