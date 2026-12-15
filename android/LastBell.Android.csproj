@@ -7,13 +7,23 @@
     <AssemblyName>LastBell.Android</AssemblyName>
     <RootNamespace>LastBell</RootNamespace>
     <ApplicationId>com.tejakota.lastbell</ApplicationId>
-    <AndroidVersionCode>1</AndroidVersionCode>
-    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <AndroidVersionCode>3</AndroidVersionCode>
+    <ApplicationDisplayVersion>1.0.3</ApplicationDisplayVersion>
     <DefineConstants>$(DefineConstants);LASTBELL_ANDROID</DefineConstants>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!-- Release: compile ALL of the game ahead of time, through LLVM. The default ("profiled" AOT) only
+       precompiles startup code and JIT-compiles the rest on the phone, with much weaker code for the per-vertex
+       maths in Skin.cs (character skinning) and the rig solver. Costs a bigger APK and a slower CI build.
+       If a CI runner can't do LLVM, drop EnableLLVM: full AOT alone is still most of the win. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EnableLLVM>true</EnableLLVM>
   </PropertyGroup>
 
   <!-- The whole game, shared with the desktop build. -->

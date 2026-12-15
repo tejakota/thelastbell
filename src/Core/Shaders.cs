@@ -65,6 +65,16 @@ float shadowFactor(vec3 n, vec3 L)
     float bias = max(0.0016 * (1.0 - dot(n, L)), 0.00045);
     vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
     float lit = 0.0;
+#ifdef GL_ES
+    // phones: a 2x2 kernel (4 lookups a pixel instead of 9) - nearly the same soft edge at well under half the cost
+    for (int x = 0; x < 2; x++)
+        for (int y = 0; y < 2; y++)
+        {
+            float d = texture(shadowMap, pc.xy + (vec2(x, y) - 0.5) * texel * 1.6).r;
+            lit += (pc.z - bias > d) ? 0.0 : 1.0;
+        }
+    return lit / 4.0;
+#else
     for (int x = -1; x <= 1; x++)
         for (int y = -1; y <= 1; y++)
         {
@@ -72,6 +82,7 @@ float shadowFactor(vec3 n, vec3 L)
             lit += (pc.z - bias > d) ? 0.0 : 1.0;
         }
     return lit / 9.0;
+#endif
 }
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

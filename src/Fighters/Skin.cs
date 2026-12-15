@@ -292,7 +292,13 @@ public unsafe class Skin
         // linear blend skinning, split across the CPU cores in chunks
         float* V = mesh.Vertices, N = mesh.Normals;
         nint vp = (nint)V, np = (nint)N;
+#if LASTBELL_ANDROID
+        // phones mix fast and slow cores: with one chunk a core, every frame waits for the slowest one;
+        // twice as many smaller chunks let the fast cores pick up the slack
+        int chunks = Math.Max(1, Math.Min(Environment.ProcessorCount * 2, vcount / 1200));
+#else
         int chunks = Math.Max(1, Math.Min(Environment.ProcessorCount, vcount / 2500));
+#endif
         if (chunks == 1) { DeformRange(0, vcount, V, N); return; }
         Parallel.For(0, chunks, c =>
         {

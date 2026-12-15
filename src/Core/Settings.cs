@@ -28,6 +28,18 @@ public static class Settings
     public static readonly int[] FpsSteps = { 30, 60, 120, 144, 0 };
 
     static string FilePath => Path.Combine(GamePaths.Root, "lastbell_settings.txt");
+
+#if LASTBELL_ANDROID
+    // Phones start at MEDIUM and tune down from there. TuneRev 2: Android 1.0.1 tuned itself while shadows were
+    // silently broken (so HIGH looked smooth and tuning switched off); 1.0.2 makes shadows work, so a settings
+    // file from before then is tuned again once, from MEDIUM.
+    const Preset FirstRun = Preset.Medium;
+    const int TuneRev = 2;
+#else
+    const Preset FirstRun = Preset.High;
+    const int TuneRev = 1;
+#endif
+    static int loadedTuneRev;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static void Apply(Preset p)
@@ -46,7 +58,8 @@ public static class Settings
     {
         try
         {
-            if (!File.Exists(FilePath)) { Apply(Preset.High); AutoTune = true; return; }
+            if (!File.Exists(FilePath)) { Apply(FirstRun); AutoTune = true; return; }
+            loadedTuneRev = 1;
             foreach (var line in File.ReadAllLines(FilePath))
             {
                 var kv = line.Split('=', 2); if (kv.Length != 2) continue;
@@ -61,11 +74,19 @@ public static class Settings
                     case "renderScale": float.TryParse(v, NumberStyles.Float, Inv, out RenderScale); break;
                     case "fpsCap": int.TryParse(v, NumberStyles.Integer, Inv, out FpsCap); break;
                     case "autoTune": AutoTune = v == "1"; break;
+                    case "tuneRev": int.TryParse(v, NumberStyles.Integer, Inv, out loadedTuneRev); break;
                 }
             }
             RenderScale = Math.Clamp(RenderScale, 0.5f, 1f);
+            if (loadedTuneRev < TuneRev)
+            {
+                // tuned under older rules: start again from the first-run preset (only ever lowers it)
+                if (Quality == Preset.Custom || Quality > FirstRun) Apply(FirstRun);
+                AutoTune = Quality != Preset.Low;
+                Save();
+            }
         }
-        catch { Apply(Preset.High); }
+        catch { Apply(FirstRun); }
     }
 
     public static void Save()
@@ -76,7 +97,7 @@ public static class Settings
             {
                 $"quality={Quality}", $"shadows={Shadows}", $"msaa={(Msaa ? 1 : 0)}", $"vsync={(VSync ? 1 : 0)}",
                 $"fullscreen={(Fullscreen ? 1 : 0)}", $"renderScale={RenderScale.ToString(Inv)}", $"fpsCap={FpsCap}",
-                $"autoTune={(AutoTune ? 1 : 0)}",
+                $"autoTune={(AutoTune ? 1 : 0)}", $"tuneRev={TuneRev}",
             });
         }
         catch { }

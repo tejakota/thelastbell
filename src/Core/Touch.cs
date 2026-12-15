@@ -34,7 +34,7 @@ public static class Touch
     // ---------------------------------------------------------------- per-finger roles
     enum Role { None, Stick, Button, Camera }
     struct Finger { public int Id; public Role Role; public int Btn; public Vector2 Last, Down; public bool Steering; }
-    static Finger[] fingers = new Finger[MaxPts];
+    static Finger[] fingers = new Finger[MaxPts], nextFingers = new Finger[MaxPts];   // swapped each frame, never reallocated
     static int fingerCount;
 
     static Vector2 stickBase;          // where the joystick is centred while held
@@ -125,7 +125,7 @@ public static class Touch
         stickHeld = false;
 
         int n = Math.Min(GetTouchPointCount(), MaxPts);
-        var next = new Finger[MaxPts];
+        var next = nextFingers;
         int[] buttons = fightMode ? FightButtons : MenuButtons;
         bool stickTaken = false;
 
@@ -207,7 +207,7 @@ public static class Touch
             fg.Last = p;
             next[i] = fg;
         }
-        fingers = next; fingerCount = n;
+        nextFingers = fingers; fingers = next; fingerCount = n;
 
         // ---------------- FOCUS: tap toggles "armed"; stays on through the slow-motion strike it starts ----------------
         if (!fightMode) { focusArmed = false; focusSeen = false; }
