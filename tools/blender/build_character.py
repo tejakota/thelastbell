@@ -636,20 +636,33 @@ def scalp(front=1.742, ear_cover=False):
     return f
 
 TOP = lambda Q: sstep(1.70, 1.79, Q[:, 1])
+
+# Locks: hair falls from the crown in clumps, so its surface ripples across the flow (around the head) and stays smooth
+# along it. A few waves at random phases, slightly tilted, give irregular locks rather than a fluted helmet.
+_lrng = np.random.default_rng(31)
+_LOCK = [(f, _lrng.uniform(-3, 3), _lrng.uniform(0, 2 * math.pi), a) for f, a in ((23, 0.5), (37, 0.3), (59, 0.2))]
+def locks(Q, centre=np.array([0, 1.70, 0.02])):
+    rel = Q - centre; az = np.arctan2(rel[:, 0], rel[:, 2]); el = np.arctan2(rel[:, 1], np.hypot(rel[:, 0], rel[:, 2]))
+    v = sum(a * np.sin(az * f + el * g + ph) for f, g, ph, a in _LOCK)
+    return v * sstep(0.0, 0.7, np.cos(el) + 0.2)      # flattens out at the crown whorl
+def ragged(rim, depth=0.0035, n=29, seed=5):
+    """A hairline that breaks into small tufts instead of a cut edge."""
+    ph = np.random.default_rng(seed).uniform(0, 6.28, 3)
+    return lambda th: rim(th) - depth * (0.5 + 0.5 * math.sin(th * n + ph[0])) * (0.6 + 0.4 * math.sin(th * 7 + ph[1]))
 FRONT = lambda Q: sstep(0.04, 0.11, Q[:, 2])
 hair_zone = const(9)
 
 # --- hair: short crop (gang)
 HL = lambda front: (lambda th: float(hairline(np.array([[math.sin(th), 1.7, 0.035 + math.cos(th)]]), front)[0]))
-scalp_grid("hair_crop", HL(1.742), lambda Q: 0.0035 + 0.0075 * TOP(Q), K=56, R=18)
+scalp_grid("hair_crop", ragged(HL(1.742), 0.003), lambda Q: 0.0035 + 0.0075 * TOP(Q) + 0.0016 * locks(Q) * (0.4 + TOP(Q)), K=112, R=22)
 
 # --- hair: side parting with a swept fringe (Arjun)
 def side_off(Q):
     top = TOP(Q); fr = FRONT(Q) * sstep(1.72, 1.76, Q[:, 1])
     part = 0.004 * np.exp(-((Q[:, 0] - 0.030) / 0.005) ** 2) * sstep(0.0, 0.06, Q[:, 2]) * top
     sweep = 0.005 * sstep(0.03, -0.06, Q[:, 0]) * top
-    return 0.005 + 0.014 * top + 0.007 * fr + sweep - part
-scalp_grid("hair_side", HL(1.744), side_off, K=64, R=22)
+    return 0.005 + 0.014 * top + 0.007 * fr + sweep - part + 0.0022 * locks(Q) * (0.5 + top)
+scalp_grid("hair_side", ragged(HL(1.744), 0.0025), side_off, K=112, R=26)
 
 # --- hair: gelled spikes (Vicky)
 rng = np.random.default_rng(7)
@@ -662,8 +675,8 @@ spikes = np.array(spikes)
 def spiky_off(Q):
     rel = Q - np.array([0, 1.70, 0.02]); rel /= np.linalg.norm(rel, axis=1, keepdims=True)
     k = np.exp((rel @ spikes.T - 1) / 0.006).max(1)
-    return 0.004 + 0.008 * TOP(Q) + 0.026 * k * sstep(1.72, 1.77, Q[:, 1])
-scalp_grid("hair_spiky", HL(1.746), spiky_off, K=84, R=30)
+    return 0.004 + 0.008 * TOP(Q) + 0.026 * k * sstep(1.72, 1.77, Q[:, 1]) + 0.0012 * locks(Q)
+scalp_grid("hair_spiky", ragged(HL(1.746), 0.003), spiky_off, K=96, R=30)
 
 # --- hair: long, to the collar (gang) and long grey with a bun (the Master)
 def long_rim(front):
@@ -676,9 +689,17 @@ def long_rim(front):
     return f
 def long_off(Q):
     nape = sstep(1.64, 1.55, Q[:, 1]) * sstep(0.0, -0.04, Q[:, 2])
-    return 0.008 + 0.012 * TOP(Q) + 0.016 * sstep(0.055, 0.08, np.abs(Q[:, 0])) * sstep(0.06, 0.02, Q[:, 2]) + 0.022 * nape
-scalp_grid("hair_long", long_rim(1.744), long_off, K=60, R=24)
-scalp_grid("hair_master_s", long_rim(1.756), long_off, K=60, R=24)
+    base = 0.008 + 0.012 * TOP(Q) + 0.016 * sstep(0.055, 0.08, np.abs(Q[:, 0])) * sstep(0.06, 0.02, Q[:, 2]) + 0.022 * nape
+    return base + 0.003 * locks(Q) * (0.5 + nape + TOP(Q))
+def long_ends(rim, seed):   # long hair ends in uneven locks at the collar
+    ph = np.random.default_rng(seed).uniform(0, 6.28, 2)
+    def f(th):
+        a = abs(math.degrees(math.atan2(math.sin(th), math.cos(th))))
+        j = (0.5 + 0.5 * math.sin(th * 17 + ph[0])) * (0.7 + 0.3 * math.sin(th * 5 + ph[1]))
+        return rim(th) + 0.012 * j * float(np.interp(a, [70, 110, 180], [0.15, 1, 1]))
+    return f
+scalp_grid("hair_long", ragged(long_ends(long_rim(1.744), 3), 0.0025), long_off, K=104, R=28)
+scalp_grid("hair_master_s", ragged(long_ends(long_rim(1.756), 4), 0.0025), long_off, K=104, R=28)
 bunV, bunF = sphere([0, 1.772, -0.092], np.array([0.034, 0.03, 0.032]))
 proc("hair_bun", bunV, bunF, 9, "head")
 merge("hair_master", ["hair_master_s", "hair_bun"])
@@ -691,7 +712,7 @@ def brow_mask(Q, N, D):
     hh = 0.0048 - 0.0022 * t
     m = sstep(1.0, 0.55, np.abs(Q[:, 1] - yarc) / hh) * sstep(0.009, 0.013, ax) * sstep(0.066, 0.058, ax)
     return m * sstep(0.10, 0.125, Q[:, 2]) * HEADB(Q, N, D)
-shell("brows", brow_mask, lambda Q, N, D, m: 0.0012 + 0.0012 * m, const(7), subdiv=1, sink=0.0012, weights="head")
+shell("brows", brow_mask, lambda Q, N, D, m: 0.0012 + 0.0012 * m, const(7), subdiv=2, smooth=1, sink=0.0012, weights="head")
 
 # --- beard and moustache
 def beard_off(Q, N, D, m):

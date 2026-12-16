@@ -39,17 +39,51 @@ public static unsafe class Gfx
     public static void DrawSkinMesh(Mesh mesh, float flash)
     {
         Flash(flash);
+        int prev = curSurf;
+        if (!InShadowPass) { Surf(Character); BindCharMaterials(); }
         Rlgl.DisableBackfaceCulling();
         DrawMesh(mesh, InShadowPass ? matDepth : matLit, Matrix4x4.Identity);
         Rlgl.EnableBackfaceCulling();
+        if (!InShadowPass && prev >= 0) Surf(prev);
         Flash(0);
+    }
+
+    // ---------------------------------------------------------------- clothing (ambientCG, CC0)
+    // Cotton, twill, leather and checked cloth for the characters (the shader maps them on the unposed body).
+    static Texture2D cCotton, cCottonN, cTwill, cTwillN, cLeather, cCheck;
+    static int lCharOn;
+    static void LoadCharMaterials()
+    {
+        lCharOn = GetShaderLocation(Lit, "charOn");
+        string M(string n, string f) => Path.Combine(GamePaths.Root, "assets", "env", "materials", n, $"{f}_{TexSize}.jpg");
+        if (!File.Exists(M("Cotton", "albedo")) || !File.Exists(M("Check", "albedo"))) return;
+        cCotton = LoadJpg(M("Cotton", "albedo"), true, out var aC); cCottonN = LoadJpg(M("Cotton", "normal"), true, out _);
+        cTwill = LoadJpg(M("Twill", "albedo"), true, out var aT); cTwillN = LoadJpg(M("Twill", "normal"), true, out _);
+        cLeather = LoadJpg(M("Leather", "albedo"), true, out var aL); cCheck = LoadJpg(M("Check", "albedo"), true, out var aK);
+        if (cCotton.Id == 0 || cTwill.Id == 0 || cLeather.Id == 0 || cCheck.Id == 0) return;
+        static float Lum(Vector3 c) => c.X * 0.3f + c.Y * 0.59f + c.Z * 0.11f;
+        // the shader compares the red channel of the weaves with these (they are near-grey)
+        SetShaderValue(Lit, GetShaderLocation(Lit, "charAvg"), new Vector3(aC.X, aT.X, Lum(aL) > 0 ? aL.X : 0.5f), ShaderUniformDataType.Vec3);
+        SetShaderValue(Lit, GetShaderLocation(Lit, "charCheckAvg"), aK, ShaderUniformDataType.Vec3);
+        Rlgl.EnableShader(Lit.Id);
+        string[] names = { "charCotton", "charCottonN", "charTwill", "charTwillN", "charLeather", "charCheck" };
+        for (int i = 0; i < names.Length; i++) { int slot = 3 + i; Rlgl.SetUniform(GetShaderLocation(Lit, names[i]), &slot, (int)ShaderUniformDataType.Int, 1); }
+        Rlgl.DisableShader();
+        SetShaderValue(Lit, lCharOn, 1, ShaderUniformDataType.Int);
+    }
+    static void BindCharMaterials()
+    {
+        if (cCheck.Id == 0) return;
+        var t = new[] { cCotton, cCottonN, cTwill, cTwillN, cLeather, cCheck };
+        for (int i = 0; i < t.Length; i++) { Rlgl.ActiveTextureSlot(3 + i); Rlgl.EnableTexture(t[i].Id); }
+        Rlgl.ActiveTextureSlot(0);
     }
 
     // surface ids (see Shaders.Fs)
     public const int Plain = 0, Concrete = 1, Grass = 2, Tiles = 3, Asphalt = 4, Planks = 5, Dirt = 6,
         Brick = 7, Metal = 8, Unlit = 9, NightWindows = 11, DayWindows = 12,
         // real materials (ambientCG) with no procedural fallback, and modelled props (Poly Haven)
-        Plaster = 10, Model = 13, Wood = 14, Bark = 15;
+        Plaster = 10, Model = 13, Wood = 14, Bark = 15, Character = 16;
 
 #if LASTBELL_ANDROID
     /// <summary>The game's shaders are written in desktop GLSL 330; Android's GLES 3.0 speaks
@@ -83,6 +117,7 @@ public static unsafe class Gfx
         lFlash = GetShaderLocation(Lit, "flash");
         Lit.Locs[(int)ShaderLocationIndex.MapAlbedo] = GetShaderLocation(Lit, "texture0");
         LoadMaterials();
+        LoadCharMaterials();
 
         MCube = Make(GenMeshCube(1, 1, 1));
         MBall = Make(GenMeshSphere(0.5f, 10, 14));

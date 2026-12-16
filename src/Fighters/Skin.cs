@@ -223,6 +223,29 @@ public unsafe class Skin
         }
     }
 
+    /// <summary>What a zone of the kit is made of, for the shader: 0 as painted, 1 skin, 2 cotton, 3 trouser twill,
+    /// 4 hair, 6 leather, 7 metal, 8 checked cotton, 9 stubbled skin.</summary>
+    static int MaterialClass(Look L, int zone, float param)
+    {
+        int shirt = L.Pattern == 1 ? 8 : 2;
+        switch (zone)
+        {
+            case 0: case 4: case 6: case 27: case 32: return 1;
+            case 8: return L.Stubble || L.Beardy ? 9 : 1;
+            case 1: case 21: case 31: return shirt;
+            case 2: return (L.LongSleeves ? param > 0.985f : param >= 0.3f) ? 1 : shirt;    // sleeve or the bare arm below it
+            case 22: return 2;
+            case 3: return 3;
+            case 5: return L.Kurta ? 2 : 3;
+            case 7: case 9: case 10: return 4;
+            case 11: case 30: return 2;
+            case 13: case 25: case 26: return L.Feet == 1 ? 2 : 6;                            // sneakers are canvas
+            case 14: return 6;
+            case 15: case 16: return 7;
+            default: return 0;
+        }
+    }
+
     readonly bool fromAsset;
     Vector3[] aLocal; Vector3[] aNLocal; int[] aBone; float[] aW; // 4 per vertex
     float lastSum = float.NaN;
@@ -247,6 +270,9 @@ public unsafe class Skin
         mesh.Normals = (float*)NativeMemory.AllocZeroed((nuint)(nv * 12));
         mesh.Colors = (byte*)NativeMemory.AllocZeroed((nuint)(nv * 4));
         mesh.Indices = (ushort*)NativeMemory.AllocZeroed((nuint)(nt * 6));
+        // the shader's view of each vertex: where it is on the unposed body (so cloth weaves move with it) and what
+        // it is made of (carried in the tangent slot, which nothing else of the body uses)
+        mesh.Tangents = (float*)NativeMemory.AllocZeroed((nuint)(nv * 16));
         int vo = 0, to = 0;
         foreach (var n in names)
         {
@@ -256,6 +282,8 @@ public unsafe class Skin
                 var p = A.Pos[i]; var nr = A.Nrm[i]; int v = vo + i;
                 var c = U.Mul(ZoneColor(L, A.Zone[i], A.Param[i], p), A.Shade[i] / 255f);
                 mesh.Colors[v * 4] = c.R; mesh.Colors[v * 4 + 1] = c.G; mesh.Colors[v * 4 + 2] = c.B; mesh.Colors[v * 4 + 3] = 255;
+                mesh.Tangents[v * 4] = p.X; mesh.Tangents[v * 4 + 1] = p.Y; mesh.Tangents[v * 4 + 2] = p.Z;
+                mesh.Tangents[v * 4 + 3] = MaterialClass(L, A.Zone[i], A.Param[i]);
                 // trunk width: shoulders and chest take Width*Muscle, the waist Width, tapering back to normal up the neck
                 float chest = U.Clamp01((p.Y - (H + 0.2f)) / 0.15f);
                 float wx = U.Lerp(W, W * M, chest);

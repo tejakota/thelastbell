@@ -12,6 +12,7 @@ in vec3 vertexPosition;
 in vec3 vertexNormal;
 in vec4 vertexColor;
 in vec2 vertexTexCoord;
+in vec4 vertexTangent;      // characters: the vertex on the unposed body (xyz, metres) and its material class (w)
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform mat4 matNormal;
@@ -19,10 +20,12 @@ out vec3 fragPos;
 out vec3 fragNormal;
 out vec4 fragColor;
 out vec2 fragUV;
+out vec4 fragBind;
 void main()
 {
     fragColor = vertexColor;
     fragUV = vertexTexCoord;
+    fragBind = vertexTangent;
     fragPos = vec3(matModel * vec4(vertexPosition, 1.0));
     fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
     gl_Position = mvp * vec4(vertexPosition, 1.0);
@@ -42,6 +45,7 @@ in vec3 fragPos;
 in vec3 fragNormal;
 in vec4 fragColor;
 in vec2 fragUV;
+in vec4 fragBind;
 uniform vec4 colDiffuse;
 uniform vec3 viewPos;
 uniform vec3 sunDir;
@@ -65,6 +69,16 @@ uniform int texOn;          // 1: the surface has a material bound
 uniform float texScale;     // metres per repeat of the texture
 uniform vec3 texAvg;        // the material's average colour (the texture is rescaled to average to the surface's own colour)
 uniform sampler2D texture0; // a model's own colour texture (surface 13)
+// characters (surface 16): clothing weaves, mapped on the unposed body so they move with it
+uniform int charOn;
+uniform sampler2D charCotton;
+uniform sampler2D charCottonN;
+uniform sampler2D charTwill;
+uniform sampler2D charTwillN;
+uniform sampler2D charLeather;
+uniform sampler2D charCheck;
+uniform vec3 charAvg;       // average brightness of cotton, twill, leather
+uniform vec3 charCheckAvg;  // average colour of the checked cloth
 out vec4 finalColor;
 
 float shadowFactor(vec3 n, vec3 L)
@@ -110,8 +124,64 @@ void main()
     vec3 base = colDiffuse.rgb * fragColor.rgb;
     vec3 n = normalize(fragNormal);
     bool unlit = false;
+    float wrap = 0.0, specAmt = 0.0, specPow = 16.0;
+    bool aniso = false;
 
-    if (surface == 13) {           // a modelled prop: its own colour texture
+    if (surface == 16 && charOn == 1) {
+        // what each part of a body is made of: 1 skin, 2 cotton, 3 trouser twill, 4 hair, 6 leather, 7 metal,
+        // 8 checked cotton, 9 stubbled skin
+        vec3 bp = fragBind.xyz;
+        int cls = int(fragBind.w + 0.5);
+        float ang = atan(bp.x, bp.z);
+        vec2 cyl = vec2(ang * 0.17, bp.y);                    // metres round the body and up it
+        vec3 tw = cross(vec3(0.0, 1.0, 0.0), n);
+        tw = dot(tw, tw) > 1e-6 ? normalize(tw) : vec3(1.0, 0.0, 0.0);
+        vec3 bw = cross(n, tw);
+        // which way this bit of the unposed body faces: projecting the cloth along it (three ways, blended) keeps
+        // the weave square on arms and shoulders, where a wrap round the trunk would stretch it into streaks
+        vec3 bn = cross(dFdx(bp), dFdy(bp));
+        bn = dot(bn, bn) > 1e-14 ? normalize(bn) : vec3(0.0, 0.0, 1.0);
+        vec3 bwt = pow(abs(bn), vec3(8.0)); bwt /= (bwt.x + bwt.y + bwt.z);
+        vec2 u1 = bp.zy, u2 = bp.xz, u3 = bp.xy;
+        if (cls == 1 || cls == 9) {                             // skin: faint mottling, light that wraps softly
+            float m = noise(bp.xy * 40.0 + bp.z * 17.0) * 0.5 + noise(bp.zy * 90.0) * 0.5;
+            base *= 0.94 + m * 0.1;
+            // stubble: fine, even stippling (both projections at the same scale, so it is never stretched into streaks)
+            if (cls == 9) { float sb = noise(vec2(ang * 0.17, bp.y) * 520.0) * 0.5 + noise(bp.xz * 520.0) * 0.5; base *= 1.0 - smoothstep(0.5, 0.7, sb) * 0.18; }
+            wrap = 0.35; specAmt = 0.06; specPow = 20.0;
+        } else if (cls == 2 || cls == 8) {                      // shirts: the weave, and soft folds
+            float d = bwt.x * texture(charCotton, u1 / 0.12).r + bwt.y * texture(charCotton, u2 / 0.12).r + bwt.z * texture(charCotton, u3 / 0.12).r;
+            vec3 t = bwt.x * texture(charCottonN, u1 / 0.12).xyz + bwt.y * texture(charCottonN, u2 / 0.12).xyz + bwt.z * texture(charCottonN, u3 / 0.12).xyz;
+            t = t * 2.0 - 1.0;
+            n = normalize(n + (t.x * tw + t.y * bw) * 0.45);
+            float fold = noise(vec2(ang * 6.0, bp.y * 9.0));
+            if (cls == 8) {
+                vec3 ck = bwt.x * texture(charCheck, u1 / 0.3).rgb + bwt.y * texture(charCheck, u2 / 0.3).rgb + bwt.z * texture(charCheck, u3 / 0.3).rgb;
+                base *= ck / max(charCheckAvg, vec3(0.05));
+            }
+            base *= mix(1.0, d / max(charAvg.x, 0.05), 0.5) * (0.9 + fold * 0.2);
+            wrap = 0.15;
+        } else if (cls == 3) {                                  // trousers: a twill, its diagonal rib, folds
+            float d = bwt.x * texture(charTwill, u1 / 0.09).r + bwt.y * texture(charTwill, u2 / 0.09).r + bwt.z * texture(charTwill, u3 / 0.09).r;
+            vec3 t = bwt.x * texture(charTwillN, u1 / 0.09).xyz + bwt.y * texture(charTwillN, u2 / 0.09).xyz + bwt.z * texture(charTwillN, u3 / 0.09).xyz;
+            t = t * 2.0 - 1.0;
+            n = normalize(n + (t.x * tw + t.y * bw) * 0.4);
+            float rib = sin((cyl.x + cyl.y) * 260.0) * 0.5 + 0.5;
+            float fold = noise(vec2(ang * 5.0, bp.y * 7.0));
+            base *= mix(1.0, d / max(charAvg.y, 0.05), 0.45) * (0.95 + rib * 0.07) * (0.9 + fold * 0.2);
+            wrap = 0.1;
+        } else if (cls == 4) {                                  // hair: strands, and a sheen across them
+            float st = noise(vec2(ang * 70.0, bp.y * 5.0)) * 0.6 + noise(vec2(ang * 170.0, bp.y * 9.0)) * 0.4;
+            base *= 0.6 + st * 0.7;
+            aniso = true; specAmt = 0.3; specPow = 60.0;
+        } else if (cls == 6) {                                  // leather: grain and a polish
+            float d = texture(charLeather, vec2(bp.x + bp.y, bp.z) / 0.12).r;
+            base *= mix(1.0, d / max(charAvg.z, 0.05), 0.5);
+            specAmt = 0.35; specPow = 28.0;
+        } else if (cls == 7) {                                  // metal: watch, kada, chain, buckle
+            specAmt = 0.6; specPow = 50.0;
+        }
+    } else if (surface == 13) {           // a modelled prop: its own colour texture
         base *= texture(texture0, fragUV).rgb;
     } else if (texOn == 1) {       // a real material, projected along the axes the surface faces
         // (boxes are stretched and turned freely: world-space projection needs no texture coordinates)
@@ -205,9 +275,24 @@ void main()
         float up = n.y * 0.5 + 0.5;
         vec3 amb = mix(ambGround, ambSky, up);
         vec3 L = normalize(-sunDir);
-        float ndl = max(dot(n, L), 0.0);
+        float ndl = max((dot(n, L) + wrap) / (1.0 + wrap), 0.0);
         float sh = shadowFactor(n, L);
         col = base * (amb * mix(0.72, 1.0, sh) + sunColor * ndl * sh);
+        if (specAmt > 0.0)
+        {   // highlights: a soft one on skin and leather, one running across the strands on hair
+            vec3 Vs = normalize(viewPos - fragPos);
+            vec3 Hs = normalize(L + Vs);
+            float sp;
+            if (aniso)
+            {
+                vec3 T = vec3(0.0, 1.0, 0.0) - n * n.y;
+                T = dot(T, T) > 1e-6 ? normalize(T) : vec3(1.0, 0.0, 0.0);
+                float th = dot(T, Hs);
+                sp = pow(sqrt(max(0.0, 1.0 - th * th)), specPow);
+            }
+            else sp = pow(max(dot(n, Hs), 0.0), specPow);
+            col += sunColor * sp * specAmt * sh * step(0.0, dot(n, L));
+        }
         for (int i = 0; i < 8; i++)
         {
             if (i >= lightCount) break;

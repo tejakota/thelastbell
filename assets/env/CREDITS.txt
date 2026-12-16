@@ -12,6 +12,10 @@ Materials from ambientCG (https://ambientcg.com):
   Plaster   PaintedPlaster017  https://ambientcg.com/view?id=PaintedPlaster017
   Wood      Wood049  https://ambientcg.com/view?id=Wood049
   Bark      Bark014  https://ambientcg.com/view?id=Bark014
+  Cotton    Fabric030  https://ambientcg.com/view?id=Fabric030
+  Twill     Fabric061  https://ambientcg.com/view?id=Fabric061
+  Leather   Leather030  https://ambientcg.com/view?id=Leather030
+  Check     Fabric080  https://ambientcg.com/view?id=Fabric080
 
 Models from Poly Haven (https://polyhaven.com):
   wooden_crate_01  https://polyhaven.com/a/wooden_crate_01

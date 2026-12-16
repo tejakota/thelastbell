@@ -1,7 +1,7 @@
 """
 LAST BELL - environment assets: real materials (ambientCG) and prop models (Poly Haven), both CC0.
 
-    python3 tools/env/fetch_env.py assets/env
+    python3 tools/env/fetch_env.py assets/env [names...]     (names: only those materials / models)
 
 Materials (ambientCG, https://ambientcg.com, CC0): the colour and the OpenGL normal map of each, as
     <out>/materials/<Name>/albedo_1k.jpg, albedo_512.jpg, normal_1k.jpg, normal_512.jpg
@@ -34,6 +34,11 @@ MATERIALS = {
     "Plaster": "PaintedPlaster017",     # painted building walls
     "Wood": "Wood049",                  # crates, pallets, stalls
     "Bark": "Bark014",
+    # clothing, mapped onto the characters in their own (bind-pose) space so the weave moves with the body
+    "Cotton": "Fabric030",              # shirts: a fine plain weave
+    "Twill": "Fabric061",               # trousers
+    "Leather": "Leather030",            # shoes, straps
+    "Check": "Fabric080",               # checked shirts (some of the gang)
 }
 
 # prop models (Poly Haven ids)
@@ -97,8 +102,11 @@ def model(pid):
 
 
 if __name__ == "__main__":
-    for name, acg in MATERIALS.items(): material(name, acg)
-    for pid in MODELS: model(pid)
+    only = sys.argv[2:]                 # optional: just these materials / models
+    for name, acg in MATERIALS.items():
+        if not only or name in only: material(name, acg)
+    for pid in MODELS:
+        if not only or pid in only: model(pid)
     with open(os.path.join(OUT, "CREDITS.txt"), "w") as f:
         f.write("Environment assets - all CC0 (public domain), credited with thanks though not required.\n\n")
         f.write("Materials from ambientCG (https://ambientcg.com):\n")

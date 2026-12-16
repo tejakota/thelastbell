@@ -246,6 +246,7 @@ public class Look
     public int Feet; // 0 leather shoes, 1 sneakers, 2 chappals (bare feet), 3 juttis
     public Color Sole = U.C(30, 26, 24), Strap = U.C(120, 70, 40);
     public int HairStyle; // 0 short, 1 spiky, 2 long, 3 bald, 4 side-part, 5 grey long
+    public int Pattern;   // shirt cloth: 0 plain cotton, 1 checked
     public float Width = 1f, Belly, Muscle = 1f;
 }
 

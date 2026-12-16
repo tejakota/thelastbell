@@ -42,6 +42,7 @@ public static class Looks
             case EKind.Thug:
                 l.Mustache = r.Next(2) == 0; l.Stubble = !l.Mustache; l.Kada = r.Next(2) == 0; l.Vest = r.Next(3) == 0; l.Accent = U.C(30, 30, 35);
                 l.LongSleeves = r.Next(2) == 0;
+                l.Pattern = r.Next(5) < 2 ? 1 : 0;   // a checked shirt on some of them (the street's commonest)
                 break;
             case EKind.Runner:
                 l.Stubble = true; l.Width = 0.9f; l.Cap = r.Next(2) == 0; l.Bandana = !l.Cap; l.Accent = P(new[] { U.C(200, 40, 40), U.C(230, 150, 30), U.C(30, 30, 30) });
@@ -55,6 +56,7 @@ public static class Looks
                 break;
             case EKind.Stick:
                 l.LongSleeves = true; l.Stubble = true; l.Bandana = true; l.Accent = U.C(150, 30, 30); l.Mustache = true;
+                l.Pattern = r.Next(3) == 0 ? 1 : 0;
                 l.Shirt = P(new[] { U.C(30, 30, 35), U.C(80, 30, 30), U.C(40, 60, 40) }); l.Sleeve = l.Shirt;
                 break;
         }

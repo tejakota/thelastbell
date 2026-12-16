@@ -134,7 +134,7 @@ public class MainActivity : NativeActivity
     }
 
     // ---------------------------------------------------------------- first-launch asset unpack
-    private const string UnpackStamp = "v1.0.4";   // bump when assets change (1.0.4: new kick clips, assets/env)
+    private const string UnpackStamp = "v1.0.5";   // bump when assets change (1.0.4: new kick clips, assets/env; 1.0.5: character kit, clothing)
     private const string ApkAssetDir = "lastbell";   // see the AndroidAsset Link in LastBell.Android.csproj
 
     private static void UnpackAssets()
