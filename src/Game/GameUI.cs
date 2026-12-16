@@ -160,7 +160,7 @@ public partial class Game
         EndDrawing();
     }
 
-    void RenderFight(float t)
+    void RenderFight(float t, bool scaled = false)
     {
         var a = Arena;
         var cam = LabCam ?? Cam.Cam;
@@ -175,6 +175,9 @@ public partial class Game
         var center = new Vector3((a.MinX + a.MaxX) / 2, 0, (a.MinZ + a.MaxZ) / 2);
         float extent = MathF.Max(a.MaxX - a.MinX, a.MaxZ - a.MinZ) + 10;
         if (Gfx.BeginShadowPass(a.Env, center, extent)) { Scene(true); Gfx.EndShadowPass(); }
+        // the reduced-size scene target opens only after the shadow pass: that pass ends by switching drawing back to
+        // the screen, so opening it first meant the scene was always drawn at full size (render scale did nothing)
+        bool sc = scaled && Settings.BeginScene();
         ClearBackground(a.Env.SkyBottom);
         DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), a.Env.SkyTop, a.Env.SkyBottom);
         BeginMode3D(cam);
@@ -182,15 +185,11 @@ public partial class Game
         Gfx.BindShadows(true);
         Scene(false);
         EndMode3D();
+        if (sc) Settings.EndScene();
     }
 
     /// <summary>The 3D scene at the render scale (Settings), then upscaled; the HUD is drawn at full resolution.</summary>
-    void RenderFightScaled(float t)
-    {
-        bool scaled = Settings.BeginScene();
-        RenderFight(t);
-        if (scaled) Settings.EndScene();
-    }
+    void RenderFightScaled(float t) => RenderFight(t, true);
 
     // ---------------------------------------------------------------- settings screen
     Screen settingsFrom; int settingsIndex;

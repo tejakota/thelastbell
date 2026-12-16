@@ -246,9 +246,33 @@ public static unsafe class Gfx
 
     static Model Make(Mesh m)
     {
+        GiveWhiteColors(ref m);
         var md = LoadModelFromMesh(m);
         md.Materials[0].Shader = Lit;
         return md;
+    }
+
+    /// <summary>
+    /// raylib's GenMesh* shapes have no vertex colours, so raylib feeds the shader's vertexColor a one-off
+    /// "default value" (white) instead. Many phone GPU drivers ignore that value (raylib itself warns it is
+    /// undefined behaviour) and read black, which made the floor, walls and every prop vanish into black on
+    /// Android while the fighters, whose mesh carries real colours, drew fine. A real all-white colour buffer
+    /// removes the guesswork; the mesh is re-uploaded with it.
+    /// </summary>
+    static void GiveWhiteColors(ref Mesh m)
+    {
+        if (m.Colors != null) return;
+        m.AllocColors();
+        for (int i = 0; i < m.VertexCount * 4; i++) m.Colors[i] = 255;
+        // GenMesh* already uploaded the mesh without colours: free its GPU buffers and upload it again
+        if (m.VaoId != 0) Rlgl.UnloadVertexArray(m.VaoId);
+        if (m.VboId != null)
+        {
+            for (int i = 0; i < 7; i++) if (m.VboId[i] != 0) Rlgl.UnloadVertexBuffer(m.VboId[i]);   // 7 = raylib's smallest buffer count
+            MemFree(m.VboId);
+        }
+        m.VaoId = 0; m.VboId = null;
+        UploadMesh(ref m, false);
     }
 
     static Vector3 V(Color c, float k = 1f) => new(c.R / 255f * k, c.G / 255f * k, c.B / 255f * k);
