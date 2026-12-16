@@ -47,7 +47,9 @@ public static unsafe class Gfx
 
     // surface ids (see Shaders.Fs)
     public const int Plain = 0, Concrete = 1, Grass = 2, Tiles = 3, Asphalt = 4, Planks = 5, Dirt = 6,
-        Brick = 7, Metal = 8, Unlit = 9, NightWindows = 11, DayWindows = 12;
+        Brick = 7, Metal = 8, Unlit = 9, NightWindows = 11, DayWindows = 12,
+        // real materials (ambientCG) with no procedural fallback, and modelled props (Poly Haven)
+        Plaster = 10, Model = 13, Wood = 14, Bark = 15;
 
 #if LASTBELL_ANDROID
     /// <summary>The game's shaders are written in desktop GLSL 330; Android's GLES 3.0 speaks
@@ -79,6 +81,8 @@ public static unsafe class Gfx
         lLCount = GetShaderLocation(Lit, "lightCount");
         lSurf = GetShaderLocation(Lit, "surface");
         lFlash = GetShaderLocation(Lit, "flash");
+        Lit.Locs[(int)ShaderLocationIndex.MapAlbedo] = GetShaderLocation(Lit, "texture0");
+        LoadMaterials();
 
         MCube = Make(GenMeshCube(1, 1, 1));
         MBall = Make(GenMeshSphere(0.5f, 10, 14));
@@ -342,6 +346,7 @@ public static unsafe class Gfx
     public static void Apply(Env e, Vector3 cam, float lightBoost = 1f)
     {
         CamPos = cam;
+        curSurf = -1; boundMat = -2;   // a new 3D pass: set the surface and its material textures afresh
         SetShaderValue(Lit, lViewPos, cam, ShaderUniformDataType.Vec3);
         SetShaderValue(Lit, lSunDir, Vector3.Normalize(e.SunDir), ShaderUniformDataType.Vec3);
         SetShaderValue(Lit, lSunCol, V(e.SunCol, e.SunPower * lightBoost), ShaderUniformDataType.Vec3);
@@ -370,6 +375,160 @@ public static unsafe class Gfx
         if (s == curSurf) return;
         curSurf = s;
         SetShaderValue(Lit, lSurf, s, ShaderUniformDataType.Int);
+        BindMaterial(s);
+    }
+
+    // ---------------------------------------------------------------- real materials (ambientCG, CC0)
+    // Each textured surface: a colour and a normal map (assets/env/materials/<name>/), sampled by the shader in
+    // world space, and rescaled to average to the colour the arena already gives the surface (texAvg). Desktop
+    // loads the 1k textures, phones the 512 ones. Missing files: the surface keeps its procedural look.
+    sealed class Mat { public Texture2D Alb, Nrm; public float Scale; public Vector3 Avg; }
+    static readonly Dictionary<int, Mat> mats = new();
+    static int lTexOn, lTexScale, lTexAvg, lTexAlb, lTexNrm, boundMat = -2;
+#if LASTBELL_ANDROID
+    const string TexSize = "512";
+#else
+    const string TexSize = "1k";
+#endif
+    static void LoadMaterials()
+    {
+        lTexOn = GetShaderLocation(Lit, "texOn"); lTexScale = GetShaderLocation(Lit, "texScale"); lTexAvg = GetShaderLocation(Lit, "texAvg");
+        lTexAlb = GetShaderLocation(Lit, "texAlb"); lTexNrm = GetShaderLocation(Lit, "texNrm");
+        // surface -> folder, metres per repeat (the size the texture shows: a brick ~7 cm tall, a tile 40 cm...)
+        var list = new (int id, string name, float scale)[]
+        {
+            (Concrete, "Concrete", 2.4f), (Grass, "Grass", 2.0f), (Tiles, "Tiles", 1.6f), (Asphalt, "Asphalt", 2.5f),
+            (Planks, "Planks", 2.2f), (Dirt, "Dirt", 2.5f), (Brick, "Brick", 1.6f), (Metal, "Metal", 2.0f),
+            (Plaster, "Plaster", 2.5f), (Wood, "Wood", 1.2f), (Bark, "Bark", 1.0f),
+            (DayWindows, "Plaster", 2.5f),   // building fronts: plastered walls, the windows drawn on top
+        };
+        foreach (var (id, name, scale) in list)
+        {
+            string dir = Path.Combine(GamePaths.Root, "assets", "env", "materials", name);
+            string a = Path.Combine(dir, $"albedo_{TexSize}.jpg"), nm = Path.Combine(dir, $"normal_{TexSize}.jpg");
+            if (!File.Exists(a) || !File.Exists(nm)) continue;
+            var alb = LoadJpg(a, true, out var avg);
+            if (alb.Id == 0) continue;
+            mats[id] = new Mat { Alb = alb, Nrm = LoadJpg(nm, true, out _), Scale = scale, Avg = avg };
+        }
+        int one = 1, two = 2;
+        Rlgl.EnableShader(Lit.Id);
+        Rlgl.SetUniform(lTexAlb, &one, (int)ShaderUniformDataType.Int, 1);
+        Rlgl.SetUniform(lTexNrm, &two, (int)ShaderUniformDataType.Int, 1);
+        Rlgl.DisableShader();
+        if (mats.Count > 0) TraceLog(TraceLogLevel.Info, $"LASTBELL: {mats.Count} materials loaded ({TexSize})");
+    }
+
+    /// <summary>A JPEG texture (decoded with StbImageSharp: raylib's own loader is built without JPEG), mipmapped and
+    /// trilinear; repeat: wrapping (for the world-space materials). avg: its average colour.</summary>
+    static Texture2D LoadJpg(string path, bool repeat, out Vector3 avg)
+    {
+        avg = Vector3.One;
+        try
+        {
+            var r = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(path), StbImageSharp.ColorComponents.RedGreenBlue);
+            double sr = 0, sg = 0, sb = 0; int n = r.Width * r.Height, step = Math.Max(1, n / 4096);
+            for (int i = 0; i < n; i += step) { sr += r.Data[i * 3]; sg += r.Data[i * 3 + 1]; sb += r.Data[i * 3 + 2]; }
+            int cnt = (n + step - 1) / step;
+            avg = new Vector3((float)(sr / cnt / 255), (float)(sg / cnt / 255), (float)(sb / cnt / 255));
+            Texture2D t;
+            fixed (byte* px = r.Data)
+            {
+                var img = new Image { Data = px, Width = r.Width, Height = r.Height, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8 };
+                t = LoadTextureFromImage(img);
+            }
+            GenTextureMipmaps(ref t);
+            SetTextureFilter(t, TextureFilter.Trilinear);
+            SetTextureWrap(t, repeat ? TextureWrap.Repeat : TextureWrap.Clamp);
+            return t;
+        }
+        catch (Exception e) { TraceLog(TraceLogLevel.Warning, $"LASTBELL: texture {path} not loaded: {e.Message}"); return default; }
+    }
+
+    static void BindMaterial(int s)
+    {
+        int key = mats.ContainsKey(s) ? s : -1;
+        if (key == boundMat) return;
+        boundMat = key;
+        int on = key >= 0 ? 1 : 0;
+        SetShaderValue(Lit, lTexOn, on, ShaderUniformDataType.Int);
+        if (key < 0) return;
+        var m = mats[key];
+        SetShaderValue(Lit, lTexScale, m.Scale, ShaderUniformDataType.Float);
+        SetShaderValue(Lit, lTexAvg, m.Avg, ShaderUniformDataType.Vec3);
+        Rlgl.ActiveTextureSlot(1); Rlgl.EnableTexture(m.Alb.Id);
+        Rlgl.ActiveTextureSlot(2); Rlgl.EnableTexture(m.Nrm.Id);
+        Rlgl.ActiveTextureSlot(0);
+    }
+
+    /// <summary>Re-binds the current surface's material textures (after anything that may have used those texture units).</summary>
+    public static void RebindMaterial() { int s = boundMat; boundMat = -2; if (s >= 0) BindMaterial(s); else BindMaterial(-1); }
+
+    // ---------------------------------------------------------------- modelled props (Poly Haven, CC0)
+    sealed class EnvModel { public Model M; public BoundingBox Box; }
+    static readonly Dictionary<string, EnvModel> models = new();
+    /// <summary>A prop model from assets/env/models/<id>/ (null when its files are missing: the caller draws the
+    /// box-built version instead).</summary>
+    static EnvModel Env(string id)
+    {
+        if (models.TryGetValue(id, out var em)) return em;
+        string dir = Path.Combine(GamePaths.Root, "assets", "env", "models", id);
+        string f = Path.Combine(dir, id + ".gltf");
+        em = null;
+        if (File.Exists(f))
+        {
+            var m = LoadModel(f);
+            // its colour texture, next to it (the glTF carries none: raylib can't read the JPEG itself)
+            var tex = LoadJpg(Path.Combine(dir, "textures", $"{id}_diff_{TexSize}.jpg"), true, out _);
+            if (m.MeshCount > 0)
+            {
+                for (int i = 0; i < m.MeshCount; i++) GiveWhiteColors(ref m.Meshes[i]);
+                for (int i = 0; i < m.MaterialCount; i++)
+                {
+                    m.Materials[i].Shader = Lit;
+                    if (tex.Id > 0) m.Materials[i].Maps[(int)MaterialMapIndex.Albedo].Texture = tex;
+                    m.Materials[i].Maps[(int)MaterialMapIndex.Albedo].Color = Color.White;
+                }
+                // Poly Haven models are Z-up in the source; the glTF is Y-up already. Bounds in the model's own frame.
+                em = new EnvModel { M = m, Box = GetModelBoundingBox(m) };
+            }
+        }
+        models[id] = em;
+        return em;
+    }
+
+    /// <summary>Draws prop model id standing on the floor at the current transform's origin, scaled to fit a box of the
+    /// given size (width x height x depth, metres): uniformly (by the tightest axis) or, with stretch, per axis.
+    /// yawDeg turns it about the vertical. False when the model is not available.</summary>
+    public static bool Prop(string id, Vector3 size, float yawDeg = 0, bool stretch = false, Vector3 offset = default, Color? tint = null)
+    {
+        if (Suppress) return true;
+        var em = Env(id);
+        if (em == null) return false;
+        var b = em.Box; var ext = b.Max - b.Min;
+        // turned a quarter, the model's width and depth swap places in the box it must fit
+        bool quarter = MathF.Abs(MathF.Sin(yawDeg * MathF.PI / 180)) > 0.7f;
+        var fitExt = quarter ? new Vector3(ext.Z, ext.Y, ext.X) : ext;
+        Vector3 k;
+        if (stretch) k = new Vector3(size.X / MathF.Max(fitExt.X, 1e-3f), size.Y / MathF.Max(fitExt.Y, 1e-3f), size.Z / MathF.Max(fitExt.Z, 1e-3f));
+        else { float u = MathF.Min(size.X / MathF.Max(fitExt.X, 1e-3f), MathF.Min(size.Y / MathF.Max(fitExt.Y, 1e-3f), size.Z / MathF.Max(fitExt.Z, 1e-3f))); k = new Vector3(u); }
+        if (quarter) k = new Vector3(k.Z, k.Y, k.X);
+        var centre = new Vector3((b.Min.X + b.Max.X) / 2, b.Min.Y, (b.Min.Z + b.Max.Z) / 2);
+        var m = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(k) * Matrix4x4.CreateRotationY(yawDeg * MathF.PI / 180) * Matrix4x4.CreateTranslation(offset);
+        m = Matrix4x4.Transpose(m);   // raylib's matrix layout
+        int prevSurf = curSurf;
+        Surf(Model);
+        var c = tint ?? Color.White;
+        for (int i = 0; i < em.M.MeshCount; i++)
+        {
+            var mat = em.M.Materials[em.M.MeshMaterial[i]];
+            var keep = mat.Maps[(int)MaterialMapIndex.Albedo].Color;
+            mat.Maps[(int)MaterialMapIndex.Albedo].Color = c;
+            DrawMesh(em.M.Meshes[i], InShadowPass ? matDepth : mat, m);
+            mat.Maps[(int)MaterialMapIndex.Albedo].Color = keep;
+        }
+        if (prevSurf >= 0) Surf(prevSurf);
+        return true;
     }
 
     public static void Flash(float f)

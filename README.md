@@ -815,6 +815,11 @@ version used - check the licence of your copy before a closed-source release, an
 released by the MakeHuman project under CC0 1.0; the project claims nothing over output made with them
 (see `tools/blender/makehuman/LICENSE_makehuman.txt`). The sample models are therefore free to use.
 
+`assets/env/` holds the environment's real materials (ambientCG) and prop models (Poly Haven), all CC0 (public
+domain); every source is listed in `assets/env/CREDITS.txt`, and `tools/env/fetch_env.py` downloads and rebuilds the
+folder. The kicks come from the CMU motion capture database (subject 135, see "Captured motion from the CMU database").
+`src/ThirdParty/StbImageSharp/` is StbImageSharp (Public Domain or MIT), used to decode their JPEG textures.
+
 ### Developer switches
 
 ```bash

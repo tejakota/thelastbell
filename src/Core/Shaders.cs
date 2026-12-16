@@ -11,15 +11,18 @@ public static class Shaders
 in vec3 vertexPosition;
 in vec3 vertexNormal;
 in vec4 vertexColor;
+in vec2 vertexTexCoord;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform mat4 matNormal;
 out vec3 fragPos;
 out vec3 fragNormal;
 out vec4 fragColor;
+out vec2 fragUV;
 void main()
 {
     fragColor = vertexColor;
+    fragUV = vertexTexCoord;
     fragPos = vec3(matModel * vec4(vertexPosition, 1.0));
     fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
     gl_Position = mvp * vec4(vertexPosition, 1.0);
@@ -38,6 +41,7 @@ void main() { finalColor = vec4(1.0); }";
 in vec3 fragPos;
 in vec3 fragNormal;
 in vec4 fragColor;
+in vec2 fragUV;
 uniform vec4 colDiffuse;
 uniform vec3 viewPos;
 uniform vec3 sunDir;
@@ -54,6 +58,13 @@ uniform float flash;
 uniform mat4 lightVP;
 uniform sampler2D shadowMap;
 uniform int shadowOn;
+// real materials (ambientCG): colour and normal map of the current surface, sampled in world space
+uniform sampler2D texAlb;
+uniform sampler2D texNrm;
+uniform int texOn;          // 1: the surface has a material bound
+uniform float texScale;     // metres per repeat of the texture
+uniform vec3 texAvg;        // the material's average colour (the texture is rescaled to average to the surface's own colour)
+uniform sampler2D texture0; // a model's own colour texture (surface 13)
 out vec4 finalColor;
 
 float shadowFactor(vec3 n, vec3 L)
@@ -100,7 +111,31 @@ void main()
     vec3 n = normalize(fragNormal);
     bool unlit = false;
 
-    if (surface == 1) {            // concrete slabs
+    if (surface == 13) {           // a modelled prop: its own colour texture
+        base *= texture(texture0, fragUV).rgb;
+    } else if (texOn == 1) {       // a real material, projected along the axes the surface faces
+        // (boxes are stretched and turned freely: world-space projection needs no texture coordinates)
+        vec3 w = pow(abs(n), vec3(6.0)); w /= (w.x + w.y + w.z);
+        vec3 p = fragPos / texScale;
+        vec3 alb = vec3(0.0), nn = vec3(0.0);
+        if (w.x > 0.02) {
+            vec2 uv = p.zy; alb += w.x * texture(texAlb, uv).rgb;
+            vec3 t = texture(texNrm, uv).xyz * 2.0 - 1.0; t = vec3(t.xy + n.zy, abs(t.z) * n.x); nn += w.x * t.zyx;
+        }
+        if (w.y > 0.02) {
+            vec2 uv = p.xz; alb += w.y * texture(texAlb, uv).rgb;
+            vec3 t = texture(texNrm, uv).xyz * 2.0 - 1.0; t = vec3(t.xy + n.xz, abs(t.z) * n.y); nn += w.y * t.xzy;
+        }
+        if (w.z > 0.02) {
+            vec2 uv = p.xy; alb += w.z * texture(texAlb, uv).rgb;
+            vec3 t = texture(texNrm, uv).xyz * 2.0 - 1.0; t = vec3(t.xy + n.xy, abs(t.z) * n.z); nn += w.z * t.xyz;
+        }
+        n = normalize(nn);
+        base *= alb / max(texAvg, vec3(0.03));
+    }
+    // the procedural patterns, for surfaces without a material file
+    if (texOn == 1 || surface == 13) {
+    } else if (surface == 1) {     // concrete slabs
         float v = noise(fragPos.xz * 1.3) * 0.55 + noise(fragPos.xz * 7.0) * 0.25 + noise(fragPos.xz * 0.25) * 0.4;
         vec2 g = abs(fract(fragPos.xz / 4.0) - 0.5);
         float seam = smoothstep(0.485, 0.5, max(g.x, g.y));
@@ -143,7 +178,9 @@ void main()
         float rust = smoothstep(0.55, 0.85, noise(uv * vec2(0.8, 1.6)));
         base *= 0.78 + ridge * 0.28;
         base = mix(base, base * vec3(1.25, 0.8, 0.55), rust * 0.6);
-    } else if (surface == 9) {     // emissive / unlit
+    }
+    // emissive and windowed surfaces (on top of a material, if the surface has one: plastered walls with windows)
+    if (surface == 9) {            // emissive / unlit
         unlit = true;
     } else if (surface == 11) {    // night skyline windows (emissive)
         vec2 uv = wallUV(n);

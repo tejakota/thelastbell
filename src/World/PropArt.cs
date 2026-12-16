@@ -15,6 +15,10 @@ public static class PropArt
         Gfx.Rod(c - axis * (w / 2 + 0.005f), c + axis * (w / 2 + 0.005f), r * 0.45f, C(150, 150, 155));
     }
     static readonly Color Wood = U.C(160, 118, 70), WoodDark = U.C(110, 78, 45), CardboardCol = U.C(185, 145, 95);
+    // Real materials and models (assets/env, CC0 - see assets/env/CREDITS.txt). Gfx.Prop draws a Poly Haven model
+    // and returns false when its files are missing, in which case the box-built version below it is drawn.
+    static void WoodOn() => Gfx.Surf(Gfx.Wood);
+    static void PlainOn() => Gfx.Surf(Gfx.Plain);
 
     // =============================================================== WAREHOUSE
     public static void Rack(Prop p)
@@ -59,7 +63,7 @@ public static class PropArt
 
     public static void PalletStack(Prop p)
     {
-        B(0, 0, 0, p.Size.X, 0.14f, p.Size.Z, Wood);
+        WoodOn(); B(0, 0, 0, p.Size.X, 0.14f, p.Size.Z, Wood); PlainOn();
         int layers = Math.Max(1, (int)((p.Size.Y - 0.14f) / 0.55f));
         for (int l = 0; l < layers; l++)
             for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++)
@@ -74,6 +78,7 @@ public static class PropArt
     public static void Crate(Prop p)
     {
         float s = p.Size.X, h = p.Size.Y, d = p.Size.Z;
+        WoodOn();
         B(0, 0, 0, s, h, d, p.Tint.A == 0 ? Wood : p.Tint);
         var dk = WoodDark;
         foreach (var x in new[] { -1, 1 }) foreach (var z in new[] { -1, 1 }) B(x * (s / 2 - 0.04f), 0, z * (d / 2 - 0.04f), 0.1f, h, 0.1f, dk);
@@ -81,10 +86,16 @@ public static class PropArt
         B(0, h - 0.08f, 0, s + 0.02f, 0.08f, d + 0.02f, dk);
         Gfx.BoxA(new Vector3(0, h / 2, d / 2 + 0.01f), new Vector3(0.08f, h * 1.25f, 0.03f), Vector3.UnitZ, 42, dk);
         Gfx.BoxA(new Vector3(s / 2 + 0.01f, h / 2, 0), new Vector3(0.03f, h * 1.25f, 0.08f), Vector3.UnitX, 42, dk);
+        PlainOn();
     }
 
     public static void Cardboard(Prop p)
     {
+        if (Gfx.Prop("cardboard_box_01", p.Size, (p.Variant % 2) * 180, stretch: true))
+        {
+            if (p.Variant % 2 == 0) Gfx.Prop("cardboard_box_01", new Vector3(p.Size.X * 0.7f, p.Size.Y * 0.5f, p.Size.Z * 0.7f), 90, true, new Vector3(0.1f, p.Size.Y, 0.05f));
+            return;
+        }
         B(0, 0, 0, p.Size.X, p.Size.Y, p.Size.Z, U.Mul(CardboardCol, 0.9f + (p.Variant % 3) * 0.05f));
         B(0, p.Size.Y, 0, 0.12f, 0.005f, p.Size.Z + 0.01f, C(200, 185, 150));
         if (p.Variant % 2 == 0) B(0.1f, p.Size.Y, 0.05f, p.Size.X * 0.7f, p.Size.Y * 0.5f, p.Size.Z * 0.7f, U.Mul(CardboardCol, 0.8f));
@@ -117,6 +128,7 @@ public static class PropArt
 
     public static void Barrel(Prop p)
     {
+        if (Gfx.Prop("barrel_03", new Vector3(0.62f, 0.92f, 0.62f), p.Variant * 70)) return;
         Gfx.Cylinder(Vector3.Zero, 0.3f, 0.9f, p.Tint);
         var dk = U.Mul(p.Tint, 0.6f);
         Gfx.Cylinder(new Vector3(0, 0.24f, 0), 0.31f, 0.05f, dk);
@@ -153,6 +165,15 @@ public static class PropArt
 
     public static void HangingLamp(Vector3 at, float ceiling)
     {
+        // the modelled lamp hangs on its own short chain; the cable carries on to the roof
+        if (Gfx.Prop("hanging_industrial_lamp", new Vector3(0.62f, 1.1f, 0.62f), 0, false, at - new Vector3(0, 0.12f, 0)))
+        {
+            Gfx.Rod(at + new Vector3(0, 0.95f, 0), new Vector3(at.X, ceiling, at.Z), 0.012f, C(30, 30, 30));
+            Gfx.Surf(Gfx.Unlit);
+            Gfx.Ball(at - new Vector3(0, 0.06f, 0), 0.07f, C(255, 235, 180));
+            Gfx.Surf(Gfx.Plain);
+            return;
+        }
         Gfx.Rod(at + new Vector3(0, 0.4f, 0), new Vector3(at.X, ceiling, at.Z), 0.015f, C(30, 30, 30));
         Gfx.ConeUp(at, 0.42f, 0.38f, C(50, 70, 60));
         Gfx.Surf(Gfx.Unlit);
@@ -237,8 +258,10 @@ public static class PropArt
 
     public static void Tree(Prop p)
     {
+        Gfx.Surf(Gfx.Bark);
         Gfx.Cylinder(Vector3.Zero, 0.24f, 2.6f, C(95, 70, 50));
         Gfx.Rod(new Vector3(0, 1.8f, 0), new Vector3(0.7f, 2.8f, 0.2f), 0.1f, C(95, 70, 50));
+        PlainOn();
         var g = p.Variant % 2 == 0 ? C(60, 110, 50) : C(80, 120, 45);
         Gfx.Ellipsoid(new Vector3(0, 3.6f, 0), new Vector3(1.6f, 1.2f, 1.6f), g);
         Gfx.Ellipsoid(new Vector3(0.9f, 3.1f, 0.4f), new Vector3(1.0f, 0.8f, 1.0f), U.Mul(g, 0.9f));
@@ -251,8 +274,10 @@ public static class PropArt
     {
         var grey = C(150, 148, 140); var slat = p.Tint;
         B(-0.8f, 0, 0, 0.12f, 0.45f, 0.5f, grey); B(0.8f, 0, 0, 0.12f, 0.45f, 0.5f, grey);
+        WoodOn();
         for (int i = 0; i < 3; i++) B(0, 0.45f, -0.17f + i * 0.17f, 2.0f, 0.05f, 0.14f, slat);
         if (p.Variant == 1) for (int i = 0; i < 2; i++) B(0, 0.62f + i * 0.17f, -0.27f, 2.0f, 0.12f, 0.04f, slat);
+        PlainOn();
     }
 
     public static void BikeStand(Prop p)
@@ -286,6 +311,12 @@ public static class PropArt
     public static void DeskStack(Prop p)
     {
         var metal = C(60, 70, 80);
+        if (Gfx.Prop("SchoolDesk_01", new Vector3(0.75f, 0.78f, 0.6f), 0))
+        {
+            Gfx.Prop("SchoolDesk_01", new Vector3(0.75f, 0.78f, 0.6f), 188, false, new Vector3(0.08f, 0.78f, 0.04f));
+            Gfx.Prop("SchoolChair_01", new Vector3(0.45f, 0.8f, 0.5f), 200, false, new Vector3(-0.05f, 1.56f, 0.02f));
+            return;
+        }
         void Desk(float x, float y, float z, float yaw)
         {
             Gfx.Push(new Vector3(x, y, z), yaw);
@@ -410,7 +441,7 @@ public static class PropArt
 
     public static void BottleCrate(Prop p)
     {
-        B(0, 0, 0, p.Size.X, p.Size.Y, p.Size.Z, C(230, 190, 40));
+        if (!Gfx.Prop("plastic_crate_02", p.Size, 0, stretch: true)) B(0, 0, 0, p.Size.X, p.Size.Y, p.Size.Z, C(230, 190, 40));
         for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++)
             {
                 Gfx.Cylinder(new Vector3(-0.27f + i * 0.18f, p.Size.Y - 0.1f, -0.18f + j * 0.18f), 0.05f, 0.22f, C(50, 130, 60));
@@ -423,7 +454,9 @@ public static class PropArt
         B(0, 0, 0, 1.2f, 0.85f, 0.7f, C(70, 90, 120));
         B(-0.25f, 0.85f, 0, 0.4f, 0.12f, 0.4f, C(40, 40, 40));
         Gfx.Surf(Gfx.Unlit); Gfx.Cylinder(new Vector3(-0.25f, 0.97f, 0), 0.12f, 0.02f, C(80, 160, 255)); Gfx.Surf(Gfx.Plain);
-        Gfx.Ellipsoid(new Vector3(-0.25f, 1.12f, 0), new Vector3(0.16f, 0.13f, 0.16f), C(180, 180, 185));
+        if (!Gfx.Prop("brass_pot_01", new Vector3(0.3f, 0.28f, 0.3f), 0, false, new Vector3(-0.25f, 0.99f, 0)))
+            Gfx.Ellipsoid(new Vector3(-0.25f, 1.12f, 0), new Vector3(0.16f, 0.13f, 0.16f), C(180, 180, 185));
+        Gfx.Prop("propane_tank", new Vector3(0.3f, 0.5f, 0.3f), 30, false, new Vector3(-0.42f, 0, 0.12f));
         for (int i = 0; i < 4; i++) Gfx.Cylinder(new Vector3(0.15f + i * 0.1f, 0.85f, 0.15f), 0.035f, 0.09f, C(200, 140, 80, 220));
         B(0, 0.85f, -0.3f, 1.2f, 0.9f, 0.05f, C(200, 60, 40));
     }
@@ -512,6 +545,7 @@ public static class PropArt
                     bool rot = (l % 2) == 1;
                     float x = rot ? (j - 0.5f) * 0.6f : (i - 0.5f) * 0.65f, z = rot ? (i - 0.5f) * 0.45f : (j - 0.5f) * 0.45f;
                     var c = (l + i + j) % 3 == 0 ? C(205, 205, 200) : C(190, 192, 188);
+                    if (Gfx.Prop("cement_bag", rot ? new Vector3(0.43f, 0.2f, 0.62f) : new Vector3(0.62f, 0.2f, 0.43f), rot ? 0 : 90, true, new Vector3(x, l * 0.21f, z))) continue;
                     Gfx.Ellipsoid(new Vector3(x, 0.11f + l * 0.21f, z), rot ? new Vector3(0.22f, 0.11f, 0.32f) : new Vector3(0.32f, 0.11f, 0.22f), c);
                     if (j == 1 && !rot) B(x, 0.1f + l * 0.21f, z + 0.2f, 0.3f, 0.06f, 0.02f, C(50, 80, 160));
                 }
@@ -521,8 +555,9 @@ public static class PropArt
     {
         var frame = C(70, 70, 75);
         B(0, 0.3f, 0, 0.9f, 0.12f, 1.8f, frame);
-        Wheel(new Vector3(-0.55f, 0.35f, -0.4f), Vector3.UnitX, 0.35f, 0.15f);
-        Wheel(new Vector3(0.55f, 0.35f, -0.4f), Vector3.UnitX, 0.35f, 0.15f);
+        foreach (var x in new[] { -0.55f, 0.55f })
+            if (!Gfx.Prop("old_tyre", new Vector3(0.18f, 0.7f, 0.7f), 90, false, new Vector3(x, 0, -0.4f)))
+                Wheel(new Vector3(x, 0.35f, -0.4f), Vector3.UnitX, 0.35f, 0.15f);
         Gfx.Rod(new Vector3(0, 0.4f, 0.9f), new Vector3(0, 0.4f, 1.5f), 0.04f, frame);
         Gfx.Rod(new Vector3(0, 0.75f, -0.45f), new Vector3(0, 1.35f, 0.5f), 0.58f, C(235, 110, 30));
         Gfx.Rod(new Vector3(0, 1.35f, 0.5f), new Vector3(0, 1.6f, 0.9f), 0.38f, C(220, 100, 25));

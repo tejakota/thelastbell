@@ -7,8 +7,8 @@
     <AssemblyName>LastBell.Android</AssemblyName>
     <RootNamespace>LastBell</RootNamespace>
     <ApplicationId>com.tejakota.lastbell</ApplicationId>
-    <AndroidVersionCode>3</AndroidVersionCode>
-    <ApplicationDisplayVersion>1.0.3</ApplicationDisplayVersion>
+    <AndroidVersionCode>4</AndroidVersionCode>
+    <ApplicationDisplayVersion>1.0.4</ApplicationDisplayVersion>
     <DefineConstants>$(DefineConstants);LASTBELL_ANDROID</DefineConstants>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -41,7 +41,8 @@
     <!-- The build strips the leading "Assets/" folder from Link, so the files land in the APK under
        lastbell/ (a plain "assets/..." link was stripped too, leaving them at the root where MainActivity
        never looked, so the game ran with the fallback body, procedural animation and no sound files). -->
-    <AndroidAsset Include="../assets/**/*.*" Link="Assets/lastbell/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- the environment's 1k textures are the desktop's: phones load the 512 ones (Gfx.TexSize) -->
+    <AndroidAsset Include="../assets/**/*.*" Exclude="../assets/env/**/*_1k.jpg" Link="Assets/lastbell/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- libraylib.so built by android/build_native.sh (raylib 6.0 + native_app_glue + shim). -->
