@@ -319,7 +319,7 @@ public partial class Game
             if (e.Time - e.LastHitTime > 2.5f) continue;
             var wp = e.HeadPos + new Vector3(0, 0.42f, 0);
             if (Vector3.Dot(wp - Cam.Cam.Position, Cam.Forward) < 0.3f) continue;
-            var sp = GetWorldToScreen(wp, Cam.Cam);
+            var sp = Gfx.WorldToScreen(wp, Cam.Cam);
             Bar((int)sp.X - 30, (int)sp.Y, 60, 5, e.HP / e.MaxHP, U.C(220, 60, 50), U.C(40, 30, 30, 200));
         }
 
@@ -333,7 +333,7 @@ public partial class Game
                 var wp = aim.HeadPos + new Vector3(0, 0.34f, 0);
                 if (Vector3.Dot(wp - Cam.Cam.Position, Cam.Forward) > 0.3f)
                 {
-                    var sp = GetWorldToScreen(wp, Cam.Cam);
+                    var sp = Gfx.WorldToScreen(wp, Cam.Cam);
                     float bob = MathF.Sin(t * 5) * 2;
                     var c = U.C(255, 225, 140, 220);
                     DrawTriangle(new Vector2(sp.X - 9, sp.Y - 8 + bob), new Vector2(sp.X, sp.Y + 4 + bob), new Vector2(sp.X + 9, sp.Y - 8 + bob), c);

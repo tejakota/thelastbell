@@ -236,11 +236,11 @@ public static unsafe class Gfx
         float al = axis.Length(), ang;
         if (al < 1e-5f) { axis = Vector3.UnitX; ang = dir.Y > 0 ? 0 : 180; }
         else { axis /= al; ang = MathF.Acos(U.Clamp(Vector3.Dot(Vector3.UnitY, dir), -1, 1)) * 57.29578f; }
-        DrawModelEx(MTaper[best], a, axis, ang, new Vector3(r0 * 2, len, r0 * 2), col);
+        DrawModel(MTaper[best], a, axis, ang, new Vector3(r0 * 2, len, r0 * 2), col);
         if (caps)
         {
-            DrawModelEx(MBall, a, Vector3.UnitY, 0, new Vector3(r0 * 2), col);
-            DrawModelEx(MBall, b, Vector3.UnitY, 0, new Vector3(r0 * k * 2), col);
+            DrawModel(MBall, a, Vector3.UnitY, 0, new Vector3(r0 * 2), col);
+            DrawModel(MBall, b, Vector3.UnitY, 0, new Vector3(r0 * k * 2), col);
         }
     }
 
@@ -250,6 +250,68 @@ public static unsafe class Gfx
         var md = LoadModelFromMesh(m);
         md.Materials[0].Shader = Lit;
         return md;
+    }
+
+    // ---------------------------------------------------------------- Vector3-free drawing
+    // On 64-bit ARM, raylib expects a Vector3 argument as three floats in separate FP registers. The Android
+    // build's LLVM AOT compiler passes System.Numerics.Vector3 (a SIMD type to .NET) differently, so raylib
+    // read garbage positions, axes and scales: every DrawModelEx shape (ground, walls, props) came out as huge
+    // black slabs while the fighters (DrawMesh, a matrix) were fine. So these do raylib's maths here in C#
+    // and hand raylib only a matrix (passed by reference on every ABI), exactly as the fighters do.
+
+    /// <summary>raylib's DrawModelEx (scale, then rotate, then translate; tint the diffuse colour), for our one-mesh models.</summary>
+    public static void DrawModel(Model model, Vector3 pos, Vector3 axis, float angleDeg, Vector3 scale, Color tint)
+    {
+        var m = Matrix4x4.CreateScale(scale);
+        if (angleDeg != 0)
+        {
+            float al = axis.Length();
+            if (al > 1e-6f) m *= Matrix4x4.CreateFromAxisAngle(axis / al, angleDeg * (MathF.PI / 180f));
+        }
+        m *= Matrix4x4.CreateTranslation(pos);
+        // System.Numerics keeps translation in the bottom row; raylib's Matrix keeps it in the last column
+        m = Matrix4x4.Transpose(m);
+        var map = &model.Materials[0].Maps[(int)MaterialMapIndex.Albedo];
+        var keep = map->Color;
+        map->Color = new Color((byte)(keep.R * tint.R / 255), (byte)(keep.G * tint.G / 255), (byte)(keep.B * tint.B / 255), (byte)(keep.A * tint.A / 255));
+        DrawMesh(model.Meshes[0], model.Materials[0], m);
+        map->Color = keep;
+    }
+
+    /// <summary>raylib's GetWorldToScreen (for the current screen size), computed in C#.</summary>
+    public static Vector2 WorldToScreen(Vector3 p, Camera3D cam)
+    {
+        float w = GetScreenWidth(), h = GetScreenHeight();
+        float near = (float)Rlgl.GetCullDistanceNear(), far = (float)Rlgl.GetCullDistanceFar();
+        var view = Matrix4x4.CreateLookAt(cam.Position, cam.Target, cam.Up);
+        Matrix4x4 proj;
+        if (cam.Projection == CameraProjection.Orthographic)
+        {
+            float top = cam.FovY / 2f;
+            proj = Matrix4x4.CreateOrthographic(2f * top * (w / h), 2f * top, near, far);
+        }
+        else proj = Matrix4x4.CreatePerspectiveFieldOfView(cam.FovY * (MathF.PI / 180f), w / h, near, far);
+        var c = Vector4.Transform(new Vector4(p, 1f), view * proj);
+        float nx = c.X / c.W, ny = -c.Y / c.W;
+        return new Vector2((nx + 1f) / 2f * w, (ny + 1f) / 2f * h);
+    }
+
+    /// <summary>raylib's DrawCircle3D (a line circle in its own XY plane, rotated about axis), via rlgl.</summary>
+    public static void Circle3D(Vector3 c, float r, Vector3 axis, float angleDeg, Color col)
+    {
+        Rlgl.PushMatrix();
+        Rlgl.Translatef(c.X, c.Y, c.Z);
+        Rlgl.Rotatef(angleDeg, axis.X, axis.Y, axis.Z);
+        Rlgl.Begin(0x0001);   // RL_LINES
+        for (int i = 0; i < 360; i += 10)
+        {
+            float a0 = i * (MathF.PI / 180f), a1 = (i + 10) * (MathF.PI / 180f);
+            Rlgl.Color4ub(col.R, col.G, col.B, col.A);
+            Rlgl.Vertex3f(MathF.Sin(a0) * r, MathF.Cos(a0) * r, 0f);
+            Rlgl.Vertex3f(MathF.Sin(a1) * r, MathF.Cos(a1) * r, 0f);
+        }
+        Rlgl.End();
+        Rlgl.PopMatrix();
     }
 
     /// <summary>
@@ -318,17 +380,17 @@ public static unsafe class Gfx
     }
 
     // ---------- primitives ----------
-    public static void Box(Vector3 c, Vector3 s, Color col) { if (!Suppress) DrawModelEx(MCube, c, Vector3.UnitY, 0, s, col); }
-    public static void Box(float x, float y, float z, float sx, float sy, float sz, Color col) { if (!Suppress) DrawModelEx(MCube, new Vector3(x, y, z), Vector3.UnitY, 0, new Vector3(sx, sy, sz), col); }
-    public static void BoxR(Vector3 c, Vector3 s, float yawDeg, Color col) { if (!Suppress) DrawModelEx(MCube, c, Vector3.UnitY, yawDeg, s, col); }
-    public static void BoxA(Vector3 c, Vector3 s, Vector3 axis, float deg, Color col) { if (!Suppress) DrawModelEx(MCube, c, axis, deg, s, col); }
+    public static void Box(Vector3 c, Vector3 s, Color col) { if (!Suppress) DrawModel(MCube, c, Vector3.UnitY, 0, s, col); }
+    public static void Box(float x, float y, float z, float sx, float sy, float sz, Color col) { if (!Suppress) DrawModel(MCube, new Vector3(x, y, z), Vector3.UnitY, 0, new Vector3(sx, sy, sz), col); }
+    public static void BoxR(Vector3 c, Vector3 s, float yawDeg, Color col) { if (!Suppress) DrawModel(MCube, c, Vector3.UnitY, yawDeg, s, col); }
+    public static void BoxA(Vector3 c, Vector3 s, Vector3 axis, float deg, Color col) { if (!Suppress) DrawModel(MCube, c, axis, deg, s, col); }
     /// <summary>Box sitting on y (bottom at y).</summary>
     public static void BoxB(float x, float y, float z, float sx, float sy, float sz, Color col) => Box(x, y + sy / 2, z, sx, sy, sz, col);
 
-    public static void Ball(Vector3 c, float r, Color col) { if (!Suppress) DrawModelEx(MBall, c, Vector3.UnitY, 0, new Vector3(r * 2), col); }
-    public static void Ellipsoid(Vector3 c, Vector3 radii, Color col) { if (!Suppress) DrawModelEx(MBall, c, Vector3.UnitY, 0, radii * 2, col); }
-    public static void Cylinder(Vector3 basePos, float r, float h, Color col) { if (!Suppress) DrawModelEx(MCyl, basePos, Vector3.UnitY, 0, new Vector3(r * 2, h, r * 2), col); }
-    public static void ConeUp(Vector3 basePos, float r, float h, Color col) { if (!Suppress) DrawModelEx(MCone, basePos, Vector3.UnitY, 0, new Vector3(r * 2, h, r * 2), col); }
+    public static void Ball(Vector3 c, float r, Color col) { if (!Suppress) DrawModel(MBall, c, Vector3.UnitY, 0, new Vector3(r * 2), col); }
+    public static void Ellipsoid(Vector3 c, Vector3 radii, Color col) { if (!Suppress) DrawModel(MBall, c, Vector3.UnitY, 0, radii * 2, col); }
+    public static void Cylinder(Vector3 basePos, float r, float h, Color col) { if (!Suppress) DrawModel(MCyl, basePos, Vector3.UnitY, 0, new Vector3(r * 2, h, r * 2), col); }
+    public static void ConeUp(Vector3 basePos, float r, float h, Color col) { if (!Suppress) DrawModel(MCone, basePos, Vector3.UnitY, 0, new Vector3(r * 2, h, r * 2), col); }
 
     /// <summary>Cylinder spanning two points.</summary>
     public static void Rod(Vector3 a, Vector3 b, float r, Color col)
@@ -342,7 +404,7 @@ public static unsafe class Gfx
         float ang;
         if (al < 1e-5f) { axis = Vector3.UnitX; ang = dir.Y > 0 ? 0 : 180; }
         else { axis /= al; ang = MathF.Acos(U.Clamp(Vector3.Dot(Vector3.UnitY, dir), -1, 1)) * 57.29578f; }
-        DrawModelEx(MCyl, a, axis, ang, new Vector3(r * 2, len, r * 2), col);
+        DrawModel(MCyl, a, axis, ang, new Vector3(r * 2, len, r * 2), col);
     }
 
     public static void Push(Vector3 p, float yawDeg = 0)
@@ -358,8 +420,8 @@ public static unsafe class Gfx
     {
         if (a <= 0.01f) return;
         Surf(Unlit);
-        DrawModelEx(MCyl, new Vector3(p.X, 0.012f, p.Z), Vector3.UnitY, 0, new Vector3(r * 2.4f, 0.01f, r * 2.4f), U.C(0, 0, 0, (int)(a * 80)));
-        DrawModelEx(MCyl, new Vector3(p.X, 0.014f, p.Z), Vector3.UnitY, 0, new Vector3(r * 1.7f, 0.01f, r * 1.7f), U.C(0, 0, 0, (int)(a * 90)));
+        DrawModel(MCyl, new Vector3(p.X, 0.012f, p.Z), Vector3.UnitY, 0, new Vector3(r * 2.4f, 0.01f, r * 2.4f), U.C(0, 0, 0, (int)(a * 80)));
+        DrawModel(MCyl, new Vector3(p.X, 0.014f, p.Z), Vector3.UnitY, 0, new Vector3(r * 1.7f, 0.01f, r * 1.7f), U.C(0, 0, 0, (int)(a * 90)));
         Surf(Plain);
     }
 
@@ -367,8 +429,8 @@ public static unsafe class Gfx
     public static void Ring(Vector3 p, float r, Color c)
     {
         Surf(Unlit);
-        DrawCircle3D(new Vector3(p.X, 0.03f, p.Z), r, Vector3.UnitX, 90, c);
-        DrawCircle3D(new Vector3(p.X, 0.035f, p.Z), r * 0.96f, Vector3.UnitX, 90, c);
+        Circle3D(new Vector3(p.X, 0.03f, p.Z), r, Vector3.UnitX, 90, c);
+        Circle3D(new Vector3(p.X, 0.035f, p.Z), r * 0.96f, Vector3.UnitX, 90, c);
         Surf(Plain);
     }
 }

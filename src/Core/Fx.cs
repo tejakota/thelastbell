@@ -173,7 +173,7 @@ public static class Fx
         {
             var wp = p.Follow != null ? p.Follow.Pos + new Vector3(0, 2.25f * p.Follow.Scale + 0.2f, 0) : p.P + new Vector3(0, p.Rise * p.Life, 0);
             if (Vector3.Dot(wp - cam.Position, fwd) < 0.2f) continue;
-            var sp = GetWorldToScreen(wp, cam);
+            var sp = Gfx.WorldToScreen(wp, cam);
             float k = p.Life / p.Max;
             if (p.Bubble)
             {

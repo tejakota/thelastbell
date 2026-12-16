@@ -96,7 +96,7 @@ public static class Gallery
                 DrawActor(new Actor { Pos = new Vector3(i * 1.5f, 0, 0), Yaw = 1.57f, Pose = ap, Look = look, Scale = 1, Held = item });
             }
             EndMode3D();
-            for (int i = 0; i < n; i++) { float t = t0s + span * i / (n - 1); var sc = GetWorldToScreen(new Vector3(i * 1.5f, 2.35f, 0), cam); Txt($"{t:0.00}s", (int)sc.X, (int)sc.Y, 16, MathF.Abs(t - contact) < span / (n - 1) / 2 ? Color.Yellow : Color.White, true); }
+            for (int i = 0; i < n; i++) { float t = t0s + span * i / (n - 1); var sc = Gfx.WorldToScreen(new Vector3(i * 1.5f, 2.35f, 0), cam); Txt($"{t:0.00}s", (int)sc.X, (int)sc.Y, 16, MathF.Abs(t - contact) < span / (n - 1) / 2 ? Color.Yellow : Color.White, true); }
             Save(dir, $"swing_{a.Kind}.png"); EndDrawing();
         }
     }
@@ -666,7 +666,7 @@ public static class Gallery
                 }
                 for (int i = 0; i < 4; i++) DrawActor(new Actor { Pos = new Vector3(i * sp * 1.2f, 0, -3.2f), Yaw = view, Pose = Anim.Taunt(1.3f + i * 0.4f, i), Look = Looks.Gang(EKind.Thug, 2 + i), Scale = 1 });
                 EndMode3D();
-                for (int i = 0; i < cand.Count; i++) { var sc = GetWorldToScreen(new Vector3(i * sp, 2.3f, 0), cam); Txt(cand[i].Item2, (int)sc.X, (int)sc.Y, 16, Color.White, true); }
+                for (int i = 0; i < cand.Count; i++) { var sc = Gfx.WorldToScreen(new Vector3(i * sp, 2.3f, 0), cam); Txt(cand[i].Item2, (int)sc.X, (int)sc.Y, 16, Color.White, true); }
                 Save(dir, $"stick_{nm}.png"); EndDrawing();
             }
             // close-ups of the gripping hand from four sides
@@ -718,7 +718,7 @@ public static class Gallery
                 EndMode3D();
                 for (int i = 0; i < cells.Length; i++)
                 {
-                    var sc = GetWorldToScreen(new Vector3(i * sp, 2.05f, 0), cam);
+                    var sc = Gfx.WorldToScreen(new Vector3(i * sp, 2.05f, 0), cam);
                     Txt(cells[i].label, (int)sc.X, (int)sc.Y, 18, Color.White, true);
                 }
                 Txt(name, 20, 16, 26, U.C(255, 220, 150));
@@ -856,7 +856,7 @@ public static class Gallery
             Txt("Rigged base body + Blender-built wardrobe, skinned in real time (raylib + C#)", 40, 78, 20, U.C(220, 220, 220));
             foreach (var c in cast)
             {
-                var sp = GetWorldToScreen(c.Pos + new Vector3(0, -0.05f, 0.4f), cam);
+                var sp = Gfx.WorldToScreen(c.Pos + new Vector3(0, -0.05f, 0.4f), cam);
                 Txt(c.Label, (int)sp.X, (int)sp.Y + 14, 20, U.C(255, 220, 120), true);
                 Txt(c.Sub, (int)sp.X, (int)sp.Y + 38, 14, U.C(210, 210, 210), true);
             }
@@ -923,7 +923,7 @@ public static class Gallery
             Txt("CLOSE-UP  -  feet: ankle joint keeps soles flat, real footwear", 40, 30, 32, U.C(255, 210, 80));
             foreach (var c in feetCast)
             {
-                var sp = GetWorldToScreen(c.Pos + new Vector3(0, 0, 0.3f), fcam);
+                var sp = Gfx.WorldToScreen(c.Pos + new Vector3(0, 0, 0.3f), fcam);
                 Txt(c.Label, (int)sp.X, Math.Min(GetScreenHeight() - 40, (int)sp.Y + 20), 22, Color.White, true);
             }
             Save(dir, "10_closeup_feet.png");
@@ -969,7 +969,7 @@ public static class Gallery
             Txt("LOCOMOTION  -  one full stride per row (left to right)", 520, 860, 26, U.C(255, 210, 80));
             for (int r = 0; r < rows.Length; r++)
             {
-                var sp = GetWorldToScreen(new Vector3(-4.9f, (rows.Length - 1 - r) * 2.4f + 1.9f, 0), cam);
+                var sp = Gfx.WorldToScreen(new Vector3(-4.9f, (rows.Length - 1 - r) * 2.4f + 1.9f, 0), cam);
                 Txt(rows[r].label, 20, (int)sp.Y, 18, Color.White);
             }
             Save(dir, "11_gait.png");
