@@ -14,6 +14,9 @@ public sealed class LegIK
     public Quaternion LThigh = Quaternion.Identity, LShin = Quaternion.Identity, LFoot = Quaternion.Identity;
     public Quaternion RThigh = Quaternion.Identity, RShin = Quaternion.Identity, RFoot = Quaternion.Identity;
     public float LW, RW;
+    /// <summary>Arms (a landed blow held on the skin, see StrikeReach): upper arm and forearm, and their weights.</summary>
+    public Quaternion LUp = Quaternion.Identity, LFore = Quaternion.Identity, RUp = Quaternion.Identity, RFore = Quaternion.Identity;
+    public float LAW, RAW;
 }
 
 public struct Pose
@@ -283,7 +286,7 @@ public static partial class Rig
         if (w > 0.001f)
         {
             q = Quaternion.Normalize(Quaternion.Slerp(q, ik, Math.Clamp(w, 0, 1)));
-            if (slot is Slot.LShin or Slot.RShin) q = Hinge(slot, q);
+            if (slot is Slot.LShin or Slot.RShin or Slot.LFore or Slot.RFore) q = Hinge(slot, q);
         }
         Apply(Filtered(slot, q));
     }
@@ -783,10 +786,11 @@ public static partial class Rig
     {
         Rlgl.PushMatrix();
         Rlgl.Translatef(s * ShX * W * L.Muscle, ShY, ShZ);
-        Joint(s > 0 ? Slot.LUp : Slot.RUp, QZ(s * shR) * QY(-s * shY) * QX(-shP));
+        float aw = ik == null ? 0 : s > 0 ? ik.LAW : ik.RAW;
+        JointIK(s > 0 ? Slot.LUp : Slot.RUp, QZ(s * shR) * QY(-s * shY) * QX(-shP), aw > 0 ? (s > 0 ? ik.LUp : ik.RUp) : default, aw);
         Grab(s > 0 ? Skin.LUp : Skin.RUp);
         Rlgl.Translatef(0, -UpperArm, 0);
-        HingeProc = elb; Joint(s > 0 ? Slot.LFore : Slot.RFore, QX(-elb));
+        HingeProc = elb; JointIK(s > 0 ? Slot.LFore : Slot.RFore, QX(-elb), aw > 0 ? (s > 0 ? ik.LFore : ik.RFore) : default, aw);
         Grab(s > 0 ? Skin.LFore : Skin.RFore);
         if (L.Watch && s > 0) { Gfx.Taper(V(0, -0.205f, 0), V(0, -0.225f, 0), 0.034f * sw, 0.034f * sw, Al(U.C(40, 40, 45)), false); Gfx.Box(V(0, -0.215f, 0.032f * sw), V(0.026f, 0.026f, 0.008f), Al(U.C(200, 200, 205))); }
         if (L.Kada && s < 0) Gfx.Taper(V(0, -0.2f, 0), V(0, -0.215f, 0), 0.035f * sw, 0.035f * sw, Al(U.C(200, 200, 205)), false);

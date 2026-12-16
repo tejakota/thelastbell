@@ -297,5 +297,33 @@
    -10.976
   ],
   "loop": false
+ },
+ "CMU_FrontKick": {
+  "frames": 38,
+  "fps": 30,
+  "limb": "RightFoot",
+  "hit": 20,
+  "onset": 9,
+  "end": 37,
+  "reach": 35.664,
+  "travel": [
+   -1.836,
+   13.467
+  ],
+  "loop": false
+ },
+ "CMU_Roundhouse": {
+  "frames": 43,
+  "fps": 30,
+  "limb": "RightFoot",
+  "hit": 21,
+  "onset": 10,
+  "end": 42,
+  "reach": 36.26,
+  "travel": [
+   -2.6,
+   10.964
+  ],
+  "loop": false
  }
 }

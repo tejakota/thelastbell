@@ -49,7 +49,63 @@ public unsafe class Skin
     public static Dictionary<string, Part> Parts;
     /// <summary>Bind frames of the default build the kit was sculpted on (A-pose).</summary>
     static readonly Matrix4x4[] defInv = new Matrix4x4[BoneCount];
+    static readonly Matrix4x4[] defBind = new Matrix4x4[BoneCount];
     public static bool HasAsset => Parts != null;
+
+    // ------------------------------------------------------------------ forearm twist
+    // The skeleton has one forearm bone, but a real forearm turns along its length (the radius rolls round the
+    // ulna): turning the fist over in a punch, or a captured arm rolled at the elbow, put the whole turn at a
+    // single joint and the skin pinched and kinked there ("candy-wrapper"), so the forearm looked bent between
+    // elbow and wrist. Each forearm vertex is turned about the forearm's own axis by its share of the roll:
+    // none of the hand's roll at the elbow, all of it at the wrist; and the forearm's own roll against the
+    // upper arm is unwound near the elbow. (Twist bones, without changing the skeleton or the art.)
+    /// <summary>Forearm twist on (off only to compare in tests).</summary>
+    public static bool TwistOn = true;
+    static readonly Vector3[] foreAxis = new Vector3[2];   // elbow -> wrist, unit, in the forearm's local frame
+    static readonly float[] foreLen = new float[2];
+    float[] aTwT; sbyte[] aTwS;                             // per influence: 0..1 along the forearm, and side (-1 = none)
+    readonly float[] twH = new float[2], twE = new float[2];
+
+    /// <summary>The roll (radians) of child against parent about the child's axis, compared with the bind pose.</summary>
+    static float RelRoll(in Matrix4x4 child, in Matrix4x4 parent, in Matrix4x4 rChild, in Matrix4x4 rParent, Vector3 axis)
+    {
+        Matrix4x4.Invert(parent, out var ip); Matrix4x4.Invert(rParent, out var irp);
+        var relP = child * ip; var relR = rChild * irp;               // child-local -> parent-local, posed and at rest
+        var ap = Vector3.Normalize(Vector3.TransformNormal(axis, relP));
+        var ar = Vector3.Normalize(Vector3.TransformNormal(axis, relR));
+        var u = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+        var up = Vector3.TransformNormal(u, relP); var ur = Vector3.TransformNormal(u, relR);
+        // swing the rest reference onto the posed axis (shortest arc), then measure the turn about that axis
+        float d = Math.Clamp(Vector3.Dot(ar, ap), -1f, 1f);
+        var c = Vector3.Cross(ar, ap); float cl = c.Length();
+        if (cl > 1e-6f) ur = Vector3.Transform(ur, Quaternion.CreateFromAxisAngle(c / cl, MathF.Acos(d)));
+        up -= ap * Vector3.Dot(up, ap); ur -= ap * Vector3.Dot(ur, ap);
+        return MathF.Atan2(Vector3.Dot(ap, Vector3.Cross(ur, up)), Vector3.Dot(ur, up));
+    }
+
+    /// <summary>Hand roll against the forearm (h) and forearm roll against the upper arm (e), per side, for these bone frames.</summary>
+    static void TwistAngles(Matrix4x4[] b, float[] h, float[] e)
+    {
+        if (!TwistOn) { h[0] = h[1] = e[0] = e[1] = 0; return; }
+        for (int s = 0; s < 2; s++)
+        {
+            int up = s == 0 ? LUp : RUp, fo = s == 0 ? LFore : RFore, ha = s == 0 ? LHand : RHand;
+            var a = foreAxis[s];
+            // the forearm axis as seen from the hand's own frame, at rest
+            var aHand = Vector3.Normalize(Vector3.TransformNormal(a, defBind[fo] * defInv[ha]));
+            h[s] = RelRoll(b[ha], b[fo], defBind[ha], defBind[fo], aHand);
+            e[s] = RelRoll(b[fo], b[up], defBind[fo], defBind[up], a);
+        }
+    }
+
+    /// <summary>A forearm vertex (forearm-local) turned by its share of the roll.</summary>
+    static Vector3 Twist(Vector3 v, int s, float t, float[] h, float[] e)
+    {
+        float ang = t * h[s] - (1 - t) * e[s];
+        if (MathF.Abs(ang) < 1e-4f) return v;
+        var a = foreAxis[s]; float c = MathF.Cos(ang), sn = MathF.Sin(ang);
+        return v * c + Vector3.Cross(a, v) * sn + a * (Vector3.Dot(a, v) * (1 - c));
+    }
 
     /// <summary>Loads the kit produced by tools/blender/build_character.py. Without it the procedural skin is used.</summary>
     public static void LoadAsset(string path)
@@ -82,7 +138,13 @@ public unsafe class Skin
             if (!parts.ContainsKey("body")) return;
             var bind = new Matrix4x4[BoneCount];
             Rig.Capture(new Look(), bind, aPose: true);
-            for (int i = 0; i < BoneCount; i++) Matrix4x4.Invert(bind[i], out defInv[i]);
+            for (int i = 0; i < BoneCount; i++) { defBind[i] = bind[i]; Matrix4x4.Invert(bind[i], out defInv[i]); }
+            for (int s = 0; s < 2; s++)
+            {
+                int fo = s == 0 ? LFore : RFore, ha = s == 0 ? LHand : RHand;
+                var wrist = Vector3.Transform(bind[ha].Translation, defInv[fo]);   // the wrist, in forearm space
+                foreLen[s] = wrist.Length(); foreAxis[s] = wrist / foreLen[s];
+            }
             Parts = parts;
             Rig.MeshBody = true;
             Raylib.TraceLog(TraceLogLevel.Info, $"LASTBELL: sculpted kit loaded ({np} parts, {total} verts)");
@@ -178,6 +240,7 @@ public unsafe class Skin
         vcount = nv;
         float W = L.Width, M = L.Muscle, belly = L.Belly, H = Rig.HipH, sw = MathF.Sqrt(W) * M;
         aLocal = new Vector3[nv * 4]; aNLocal = new Vector3[nv * 4]; aBone = new int[nv * 4]; aW = new float[nv * 4];
+        aTwT = new float[nv * 4]; aTwS = new sbyte[nv * 4];
         pos = new Vector3[nv];
         mesh = new Mesh { VertexCount = nv, TriangleCount = nt };
         mesh.Vertices = (float*)NativeMemory.AllocZeroed((nuint)(nv * 12));
@@ -216,6 +279,9 @@ public unsafe class Skin
                     }
                     else if (IsLimb(b)) { lp.X *= sw; lp.Z *= sw; ln.X /= sw; ln.Z /= sw; }
                     aLocal[v * 4 + k] = lp; aNLocal[v * 4 + k] = Vector3.Normalize(ln);
+                    int ts = b == LFore ? 0 : b == RFore ? 1 : -1;
+                    aTwS[v * 4 + k] = (sbyte)ts;
+                    if (ts >= 0) aTwT[v * 4 + k] = U.Clamp01(Vector3.Dot(lp, foreAxis[ts]) / foreLen[ts]);
                 }
             }
             for (int t = 0; t < A.Tris.Length; t++) mesh.Indices[to + t] = (ushort)(A.Tris[t] + vo);
@@ -248,6 +314,7 @@ public unsafe class Skin
     {
         if (aW == null) return (Array.Empty<Vector3>(), Array.Empty<Vector3>(), Array.Empty<int>(), Array.Empty<float>());
         var P = new Vector3[vcount]; var N = new Vector3[vcount];
+        float[] h = new float[2], e = new float[2]; TwistAngles(bones, h, e);
         for (int i = 0; i < vcount; i++)
         {
             Vector3 p = Vector3.Zero, n = Vector3.Zero;
@@ -255,7 +322,7 @@ public unsafe class Skin
             {
                 float w = aW[i * 4 + k]; if (w <= 0) continue;
                 var m = bones[aBone[i * 4 + k]];
-                p += Vector3.Transform(aLocal[i * 4 + k], m) * w; n += Vector3.TransformNormal(aNLocal[i * 4 + k], m) * w;
+                p += Vector3.Transform(Local(i * 4 + k, h, e), m) * w; n += Vector3.TransformNormal(LocalN(i * 4 + k, h, e), m) * w;
             }
             P[i] = p; N[i] = n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitY;
         }
@@ -266,11 +333,12 @@ public unsafe class Skin
     public (Vector3 p, Vector3 n) DeformedPN(int i, Matrix4x4[] bones)
     {
         Vector3 p = Vector3.Zero, n = Vector3.Zero;
+        float[] h = new float[2], e = new float[2]; TwistAngles(bones, h, e);
         for (int k = 0; k < 4; k++)
         {
             float w = aW[i * 4 + k]; if (w <= 0) continue;
             var m = bones[aBone[i * 4 + k]];
-            p += Vector3.Transform(aLocal[i * 4 + k], m) * w; n += Vector3.TransformNormal(aNLocal[i * 4 + k], m) * w;
+            p += Vector3.Transform(Local(i * 4 + k, h, e), m) * w; n += Vector3.TransformNormal(LocalN(i * 4 + k, h, e), m) * w;
         }
         return (p, n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitY);
     }
@@ -279,16 +347,21 @@ public unsafe class Skin
     public Vector3 Deformed(int i, Matrix4x4[] bones)
     {
         Vector3 p = Vector3.Zero;
+        float[] h = new float[2], e = new float[2]; TwistAngles(bones, h, e);
         for (int k = 0; k < 4; k++)
         {
             float w = aW[i * 4 + k];
-            if (w > 0) p += Vector3.Transform(aLocal[i * 4 + k], bones[aBone[i * 4 + k]]) * w;
+            if (w > 0) p += Vector3.Transform(Local(i * 4 + k, h, e), bones[aBone[i * 4 + k]]) * w;
         }
         return p;
     }
 
+    Vector3 Local(int o, float[] h, float[] e) => aTwS[o] < 0 ? aLocal[o] : Twist(aLocal[o], aTwS[o], aTwT[o], h, e);
+    Vector3 LocalN(int o, float[] h, float[] e) => aTwS[o] < 0 ? aNLocal[o] : Twist(aNLocal[o], aTwS[o], aTwT[o], h, e);
+
     void DeformAsset()
     {
+        TwistAngles(World, twH, twE);
         // linear blend skinning, split across the CPU cores in chunks
         float* V = mesh.Vertices, N = mesh.Normals;
         nint vp = (nint)V, np = (nint)N;
@@ -318,8 +391,18 @@ public unsafe class Skin
                 float w = aW[o + k];
                 if (w <= 0) continue;
                 ref var m = ref World[aBone[o + k]];
-                p += Vector3.Transform(aLocal[o + k], m) * w;
-                n += Vector3.TransformNormal(aNLocal[o + k], m) * w;
+                int ts = aTwS[o + k];
+                if (ts < 0)
+                {
+                    p += Vector3.Transform(aLocal[o + k], m) * w;
+                    n += Vector3.TransformNormal(aNLocal[o + k], m) * w;
+                }
+                else
+                {
+                    float tt = aTwT[o + k];
+                    p += Vector3.Transform(Twist(aLocal[o + k], ts, tt, twH, twE), m) * w;
+                    n += Vector3.TransformNormal(Twist(aNLocal[o + k], ts, tt, twH, twE), m) * w;
+                }
             }
             float l = n.Length(); if (l > 1e-6f) n /= l;
             V[i * 3] = p.X; V[i * 3 + 1] = p.Y; V[i * 3 + 2] = p.Z;

@@ -41,6 +41,18 @@ SPEC = {
     "CMU_RiseBack":  dict(src="140_08", t=(0.6, 6.3), face="feet", open=0.8),
     "CMU_RiseFront": dict(src="139_16", t=(1.0, 4.4), face="crown", open=0.8),
     "CMU_Guard":   dict(src="14_01", t=(9.13, 10.58), loop=True, face="head", mirror=True, open=0.1, fps=30),
+    # kicks (subject 135, karate "martial arts walks"): one left-leg kick cut from each walk, from the guard
+    # before it to the foot back down - a front kick (mae-geri, 135_04 at 4.87 s: a chambered knee, then the ball
+    # of the foot driven straight out at the belly) and a roundhouse (mawashi-geri, 135_07 at 3.69 s: the hip
+    # turns over and the shin whips round at head/rib height). Fists closed.
+    # Each cut runs from a quarter second before the foot leaves the floor to just after it lands. The actor kicks
+    # with his rear leg from a long right-foot-forward stance; mirrored, it is the rear (right) leg's kick from the
+    # game's orthodox left-forward guard. It is pinned to the standing foot ('anchor': the walk's forward travel
+    # is removed, so the kick is thrown off the planted foot) and its origin is put under the hips at the moment
+    # the kicking foot passes beneath them ('origin': the chamber, where the game starts the kick from its guard;
+    # the cut reports that frame).
+    "CMU_FrontKick": dict(src="135_04", t=(4.20, 5.44), face="head", open=0.05, mirror=True, anchor="LeftFoot", origin="RightFoot"),
+    "CMU_Roundhouse": dict(src="135_07", t=(2.98, 4.37), face="head", open=0.05, mirror=True, anchor="LeftFoot", origin="RightFoot"),
 }
 
 # BVH joint -> Mixamo name used by convert_clips.py
@@ -121,6 +133,18 @@ def build(name, o, data_dir, out_dir):
     J = [sk.index(b) for b in MAP]
     Rw = np.einsum("ij,nbjk->nbik", Ry, R[:, J])
     Pw = np.einsum("ij,nbj->nbi", Ry, P[:, J])
+    if o.get("anchor"):
+        # keep that foot where it starts: every joint moves by the foot's horizontal drift, the other way
+        a = list(MAP).index(o["anchor"])
+        drift = Pw[:, a, :].copy(); drift -= drift[i0]; drift[:, 1] = 0
+        Pw = Pw - drift[:, None, :]
+    if o.get("origin"):
+        # the hips, at the first frame the kicking foot is level with them going forward, are the clip's origin
+        kf = list(MAP).index(o["origin"]); hp = list(MAP).index("Hips")
+        ip = next((i for i in range(i0, i1 + 1) if Pw[i, kf, 2] >= Pw[i, hp, 2]), i0)
+        org = Pw[ip, hp, :].copy(); org[1] = 0
+        Pw = Pw - org[None, None, :]
+        print(f"  {name}: origin at source frame {ip} = clip frame {(ip - i0) / (i1 - i0) * (n - 1):.1f} (30 fps)")
     # resample to 30 fps
     src_t = np.arange(len(P))
     Rs = np.zeros((n, len(J), 3, 3)); Ps = np.zeros((n, len(J), 3))

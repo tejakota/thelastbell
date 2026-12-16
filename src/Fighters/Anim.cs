@@ -675,17 +675,38 @@ public static class Anim
 
     // ------------------------------------------------------------------ attacks
     /// <summary>Returns the pose for an attack at time t since it began.</summary>
-    public static Pose Attack(AttackDef a, float t, float time, float walkPhase)
+    public static Pose Attack(AttackDef a, float t, float time, float walkPhase, bool holdingRight = false)
     {
         if (Clips.Moves.TryGetValue(a.Kind, out var m) && Clips.Get(m.Clip) is { } clip)
         {
             var p = WithClip(default, clip, Clips.AttackClipTime(a, m, t), 1, Part.All, !m.RootMotion);
+            // fists: the captures' hands drift open (the rear hand of the cross was a claw by the chin); a fighter
+            // throwing punches and kicks keeps both hands closed (moves with no striking limb - the throw - keep theirs)
+            if (m.Limb is not Limb.Auto) { p.LOpen = MathF.Min(p.LOpen, 0.08f); if (!holdingRight) p.ROpen = MathF.Min(p.ROpen, 0.08f); }
+            // the other hand stays home: in the captures the non-punching arm drops (the uppercut's rear hand hung by
+            // the hip, open); a boxer keeps it up by the chin. It is drawn most of the way back to the guard's arm
+            // (held relative to the chest, so it follows the trunk's turn into the blow). A right hand holding a stick
+            // is left to its own pose (the grip and the stick's clearance from the body are solved for it).
+            if (m.Limb is Limb.LFist or Limb.RFist or Limb.LElbow or Limb.RElbow && ClipGuard(0, 0) is { C: { } gc }
+                && !(holdingRight && m.Limb is Limb.LFist or Limb.LElbow))
+            {
+                var other = m.Limb is Limb.LFist or Limb.LElbow ? Part.RArm : Part.LArm;
+                p = WithClipPose(p, gc, Vector3.Zero, new Vector2(p.LOpen, p.ROpen), 0.7f, other, false);
+            }
             // punches: the captured punches stand in a wide, deep straddle (ankles 0.69 m apart, hips 13 cm down)
             // that the guard does not - the legs jumped apart with every blow. A punch is thrown off the guard's
             // own base: the legs mostly keep the guard's stance, while the hips, trunk and arms (the drive and
             // rotation of the blow) come from the capture; a third of the captured knee and weight shift is kept.
             if (m.Limb is Limb.LFist or Limb.RFist or Limb.LElbow or Limb.RElbow && !m.RootMotion && GuardLegPose() is var (gp, gr))
                 p = WithClipPose(p, gp, gr, new Vector2(p.LOpen, p.ROpen), 0.65f, Part.Legs, false);
+            // kicks end with the foot coming back (the capture's step-through is cut off): through the recovery the
+            // legs and hips settle back into the guard's stance, so the kicking foot is set down where the guard
+            // stands rather than left raised and snapped down when the next movement starts
+            else if (m.Limb is Limb.LFoot or Limb.RFoot && !m.RootMotion && t > a.Startup + a.Active && GuardLegPose() is var (kp, kr))
+            {
+                float k = U.Clamp01((t - a.Startup - a.Active) / MathF.Max(0.01f, a.Recovery));
+                p = WithClipPose(p, kp, kr, new Vector2(p.LOpen, p.ROpen), k * k * (3 - 2 * k), Part.Legs | Part.Pelvis, true);
+            }
             return p;
         }
         var g = Guard(time, 0);

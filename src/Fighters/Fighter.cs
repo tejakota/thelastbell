@@ -488,7 +488,7 @@ public abstract partial class Fighter
             switch (State)
             {
                 case FState.Attack:
-                    target = Anim.Attack(Atk, AtkT, Time, WalkPhase); snap = true;
+                    target = Anim.Attack(Atk, AtkT, Time, WalkPhase, Held != null); snap = true;
                     {
                         // ease out of the stance; a counter grows out of the defence it follows (the uppercut drives up
                         // out of the duck, the cross comes off the back foot) over most of its wind-up
@@ -586,6 +586,7 @@ public abstract partial class Fighter
         }
         KeepBalance(dt);
         PlantFeet(dt);
+        ReachStrike(dt);
         if (State == FState.Attack && !effortDone && Atk != null && AtkT > Atk.Startup * 0.55f)
         {   // breath out (or a grunt on a big one) as the blow goes in
             effortDone = true;

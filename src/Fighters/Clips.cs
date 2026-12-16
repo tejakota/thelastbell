@@ -150,14 +150,20 @@ public static class Clips
         [AtkKind.Cross] = new() { Clip = "Cross_Punch", Limb = Limb.RFist, Start = 13, Hit = 24, End = 44, Contact = 7.7f },
         [AtkKind.Hook] = new() { Clip = "Hook_Punch", Limb = Limb.RFist, Start = 16, Hit = 32, End = 52, Contact = 7.7f },
         [AtkKind.Uppercut] = new() { Clip = "Uppercut", Limb = Limb.LFist, Start = 5, Hit = 15, End = 34, Contact = 6.1f, ContactY = 1.52f },
-        [AtkKind.FrontKick] = new() { Clip = "Mma_Kick", Limb = Limb.LFoot, Start = 7, Hit = 19, End = 34, Contact = 8.5f },
-        [AtkKind.SpinKick] = new() { Clip = "Mma_Kick", Limb = Limb.LFoot, Start = 5, Hit = 19, End = 36, Contact = 9.5f },
+        // kicks: CMU karate captures (subject 135), thrown with the rear (right) leg off the planted lead foot - a
+        // front kick (knee chambered, ball of the foot driven straight out, trunk upright, fists kept up) and a
+        // roundhouse (hip turned over, shin whipping round). They start at the chamber (clip frames 14 / 15, where
+        // the kicking foot passes under the hips), straight out of the guard, and end as the foot comes back (frames 25 / 29: the capture then steps
+        // through forward, which the game's recovery replaces with the leg returning to the guard). The push kick and the roundhouse used
+        // to share one MMA side kick, thrown leaning far back with the arms flung open.
+        [AtkKind.FrontKick] = new() { Clip = "CMU_FrontKick", Limb = Limb.RFoot, Start = 13, Hit = 20, End = 25, Contact = 8.5f },
+        [AtkKind.SpinKick] = new() { Clip = "CMU_Roundhouse", Limb = Limb.RFoot, Start = 14, Hit = 21, End = 29, Contact = 9.5f },
         [AtkKind.Throw] = new() { Clip = "Throw_Object", Start = 52, Hit = 72, End = 100, Speed = 1.7f },
         [AtkKind.EQuick] = new() { Clip = "Punch_Combo", Limb = Limb.LFist, Start = 9, Hit = 19, End = 28, Contact = 6.1f },
         [AtkKind.EPunch] = new() { Clip = "Cross_Punch", Limb = Limb.RFist, Start = 8, Hit = 24, End = 46, Contact = 7.7f },
         [AtkKind.EHeavy] = new() { Clip = "Hook_Punch", Limb = Limb.RFist, Start = 10, Hit = 32, End = 54, Contact = 7.7f },
         [AtkKind.VHaymaker] = new() { Clip = "Hook_Punch", Limb = Limb.RFist, Start = 10, Hit = 32, End = 54, Contact = 7.7f },
-        [AtkKind.EKick] = new() { Clip = "Mma_Kick", Limb = Limb.LFoot, Start = 4, Hit = 19, End = 36, Contact = 7.0f },
+        [AtkKind.EKick] = new() { Clip = "CMU_FrontKick", Limb = Limb.RFoot, Start = 12, Hit = 20, End = 25, Contact = 7.0f },
         [AtkKind.MasterBody] = new() { Clip = "Elbow_Punching", Limb = Limb.RElbow, Start = 2, Hit = 13, End = 30, Speed = 1.0f },
         [AtkKind.MasterHook] = new() { Clip = "Hook_Punch", Limb = Limb.RFist, Start = 12, Hit = 32, End = 54, Contact = 7.7f },
         [AtkKind.VFlip] = new() { Clip = "Flip_Kick", Limb = Limb.RFoot, Start = 0, From = 24, ContactY = 1.6f, Hit = 30, End = 61, Speed = 1.0f, RootMotion = true },
@@ -358,7 +364,10 @@ public static class Clips
     public static float AttackClipTime(AttackDef a, ClipMove m, float t)
     {
         float hit = m.HitTime > 0 ? m.HitTime : m.Hit / 30f;
-        float s = m.Start / 30f, h0 = hit, h1 = hit + 2.5f / 30f, e = m.End / 30f;
+        // the active window holds the strike at its contact frame (0.6 of a frame of travel, not 2.5): the window is
+        // when the blow can land, and what is on screen when it does (and through the freeze-frame) must be the fist
+        // on the face - with 2.5 frames the fast ones were drawn 20-25 cm past it (an uppercut over the head)
+        float s = m.Start / 30f, h0 = hit, h1 = hit + 0.6f / 30f, e = m.End / 30f;
         if (t < a.Startup) return s + (h0 - s) * (t / a.Startup);
         if (t < a.Startup + a.Active) return h0 + (h1 - h0) * ((t - a.Startup) / a.Active);
         return h1 + (e - h1) * U.Clamp01((t - a.Startup - a.Active) / a.Recovery);

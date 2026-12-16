@@ -224,6 +224,13 @@ public class AutoPilot
             {
                 log.Add($"impact effects: {il.Count} blows; the old fixed spot was off from the real landing point by median {il.Select(x => x.err).OrderBy(x => x).ElementAt(il.Count / 2) * 100:0} cm, worst {il.Max(x => x.err) * 100:0} cm; striking surface to skin: median {il.Select(x => x.gap).OrderBy(x => x).ElementAt(il.Count / 2) * 100:0.0} cm, worst {il.Max(x => x.gap) * 100:0.0} cm");
                 foreach (var grp in il.GroupBy(x => x.kind)) log.Add($"   {grp.Key,-12} n={grp.Count(),3} old spot off by median {grp.Select(x => x.err).OrderBy(x => x).ElementAt(grp.Count() / 2) * 100:0} cm, max {grp.Max(x => x.err) * 100:0}; gap median {grp.Select(x => x.gap).OrderBy(x => x).ElementAt(grp.Count() / 2) * 100:0.0} cm, max {grp.Max(x => x.gap) * 100:0.0}");
+                // while a landed blow is held on the skin (StrikeReach): the striking surface's distance to it, frame by frame
+                if (Fighter.ReachLog is { Count: > 0 } rl)
+                {
+                    log.Add($"held on the skin: {rl.Count} frames; striking surface to skin: median {rl.Select(x => MathF.Abs(x.gap)).OrderBy(x => x).ElementAt(rl.Count / 2) * 100:0.0} cm, 90th percentile {rl.Select(x => MathF.Abs(x.gap)).OrderBy(x => x).ElementAt(rl.Count * 9 / 10) * 100:0.0} cm");
+                    foreach (var grp in rl.GroupBy(x => x.kind)) log.Add($"   held {grp.Key,-12} n={grp.Count(),4} |gap| median {grp.Select(x => MathF.Abs(x.gap)).OrderBy(x => x).ElementAt(grp.Count() / 2) * 100:0.0} cm, 90th pct {grp.Select(x => MathF.Abs(x.gap)).OrderBy(x => x).ElementAt(grp.Count() * 9 / 10) * 100:0.0} cm");
+                    foreach (var grp in (Fighter.ImpactFrameLog ?? new()).GroupBy(x => x.kind)) log.Add($"   impact {grp.Key,-12} n={grp.Count(),4} |gap| median {grp.Select(x => MathF.Abs(x.gap)).OrderBy(x => x).ElementAt(grp.Count() / 2) * 100:0.0} cm, max {grp.Max(x => MathF.Abs(x.gap)) * 100:0.0} cm");
+                }
             }
     }
 
