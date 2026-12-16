@@ -99,7 +99,7 @@ public class AutoPilot
             {
                 holdFocus = hero.Focus >= Player.FocusCost && U.Chance(0.3f);
                 if (hero.Held != null && hero.Held.Def.Throwable) f.Light = true;
-                else if (U.Chance(0.25f)) f.Heavy = true; else f.Light = true;
+                else if (kicksOnly || U.Chance(0.25f)) f.Heavy = true; else f.Light = true;
                 cooldown = U.F(0.12f, 0.3f);
                 if (hero.Stamina < 20 && U.Chance(0.5f)) { cooldown = 0.6f; f.Light = false; f.Heavy = false; }
             }
@@ -234,6 +234,7 @@ public class AutoPilot
             }
     }
 
+    static readonly bool kicksOnly = Environment.GetEnvironmentVariable("LB_KICKS") == "1";   // test: kick strings only
     public bool ShouldDraw(Game g) => Record != null || Lab != null ? (++steps & 1) == 0 : g.DodgeCineActive || (g.LastContact != null && contactShots < 40) || (g.Vicky != null && g.Vicky.State == FState.Attack && g.Vicky.Atk.Kind == AtkKind.VFlip) || FocusMoment(g) || t >= nextShot || t >= Duration || g.Screen is Screen.Victory or Screen.Defeat;
 
     public void AfterDraw(Game g)

@@ -574,7 +574,7 @@ public abstract partial class Fighter
         Pose.LeanF += sLeanF; Pose.LeanS += sLeanS; Pose.Bend += sBend; Pose.Twist += sTwist;
         // feet on the floor: everything that stands, kneels, sits or lies rests on it; jumps only stay above it
         Pose.Ground = State == FState.Falling ? (byte)2
-            : Pos.Y > 0.01f || (State == FState.Attack && Atk?.Kind == AtkKind.VFlip) ? (byte)1 : (byte)0;
+            : Pos.Y > 0.01f || (State == FState.Attack && Atk?.Kind is AtkKind.VFlip or AtkKind.JumpKick) ? (byte)1 : (byte)0;
         if (RunFlight > 0.5f && Pose.Ground == 0)
         {   // a running stride leaves the floor between steps: the body is set on the floor as it is at the stance
             // (where the lowest foot is lowest - the most the body is raised over the last stride), not pulled

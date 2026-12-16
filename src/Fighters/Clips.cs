@@ -158,6 +158,13 @@ public static class Clips
         // to share one MMA side kick, thrown leaning far back with the arms flung open.
         [AtkKind.FrontKick] = new() { Clip = "CMU_FrontKick", Limb = Limb.RFoot, Start = 13, Hit = 20, End = 25, Contact = 8.5f },
         [AtkKind.SpinKick] = new() { Clip = "CMU_Roundhouse", Limb = Limb.RFoot, Start = 14, Hit = 21, End = 29, Contact = 9.5f },
+        // the kick chain's second and third kicks. Side kick: CMU 135_11 (yoko-geri), mirrored to the lead (left) leg -
+        // the weight rocks back onto the rear foot, the knee comes up across the body, the hips turn side-on and the
+        // heel is driven out along the line (side kicks: in the same 5-15 m/s range as front kicks). Jump kick: CMU
+        // 75_16, a standing flying front kick - a crouch, both feet off the floor with the left knee tucked, the right
+        // foot out at chest height, a two-footed landing; played at capture speed with its forward travel as root motion.
+        [AtkKind.SideKick] = new() { Clip = "CMU_SideKick", Limb = Limb.LFoot, Start = 7, From = 12, Hit = 16, End = 30, Contact = 8.5f },    // (contact searched from the chamber: the knee coming up is the fastest the foot moves)
+        [AtkKind.JumpKick] = new() { Clip = "CMU_JumpKick", Limb = Limb.RFoot, Start = 3, Hit = 18, End = 32, Speed = 1.1f, RootMotion = true },
         [AtkKind.Throw] = new() { Clip = "Throw_Object", Start = 52, Hit = 72, End = 100, Speed = 1.7f },
         [AtkKind.EQuick] = new() { Clip = "Punch_Combo", Limb = Limb.LFist, Start = 9, Hit = 19, End = 28, Contact = 6.1f },
         [AtkKind.EPunch] = new() { Clip = "Cross_Punch", Limb = Limb.RFist, Start = 8, Hit = 24, End = 46, Contact = 7.7f },
@@ -202,7 +209,8 @@ public static class Clips
         AtkKind.Uppercut => 2.8f,
         AtkKind.MasterBody => 2.9f,
         AtkKind.FrontKick => 22f * attackerMass / 84f,
-        AtkKind.SpinKick or AtkKind.EKick or AtkKind.VFlip => 0.19f * attackerMass,
+        AtkKind.SpinKick or AtkKind.EKick or AtkKind.VFlip or AtkKind.SideKick => 0.19f * attackerMass,
+        AtkKind.JumpKick => 0.22f * attackerMass,          // the whole body is travelling with the foot
         _ => 0
     };
 

@@ -96,7 +96,7 @@ public partial class Game
                 attacker.HitSet.Add(p);
                 if (p.Kind == PropKind.Barrel)
                 {
-                    bool kick = a.Kind is AtkKind.FrontKick or AtkKind.SpinKick or AtkKind.WeaponSmash;
+                    bool kick = a.Kind is AtkKind.FrontKick or AtkKind.SpinKick or AtkKind.SideKick or AtkKind.JumpKick or AtkKind.WeaponSmash;
                     p.Vel = attacker.Fwd * (kick ? 8.5f : 4f);
                     Sfx.PlayVar("clang", 0.7f); Fx.Shake(0.05f);
                 }

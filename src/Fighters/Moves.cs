@@ -3,7 +3,7 @@ namespace LastBell;
 public enum AtkKind
 {
     Jab, Cross, Hook, Uppercut, FrontKick, SpinKick, Stomp, WeaponSwing, WeaponSmash, Throw,
-    EPunch, EHeavy, EKick, EStick, EQuick, VRush, VHaymaker, Shove, MasterBody, MasterHook, MasterSmash, MasterGrab, VFlip
+    EPunch, EHeavy, EKick, EStick, EQuick, VRush, VHaymaker, Shove, MasterBody, MasterHook, MasterSmash, MasterGrab, VFlip, SideKick, JumpKick
 }
 
 public enum Zone { Head, Body, Legs }
@@ -32,6 +32,12 @@ public class AttackDef
     public static readonly AttackDef Uppercut = new() { Kind = AtkKind.Uppercut, Name = "Uppercut", Startup = 0.14f, Active = 0.1f, Recovery = 0.32f, Damage = 14, Power = 42, Push = 2.4f, Stamina = 10, Lunge = 2.2f, Side = -1, Hitstop = 0.07f, Sfx = "heavy" };
     public static readonly AttackDef FrontKick = new() { Kind = AtkKind.FrontKick, Name = "Push kick", Startup = 0.16f, Active = 0.1f, Recovery = 0.3f, Damage = 12, Range = 1.65f, Power = 46, Push = 5.8f, Stamina = 14, Lunge = 1.6f, Zone = Zone.Body, Hitstop = 0.06f, Sfx = "heavy" };
     public static readonly AttackDef SpinKick = new() { Kind = AtkKind.SpinKick, Name = "Roundhouse", Startup = 0.15f, Active = 0.12f, Recovery = 0.32f, Damage = 15, Range = 1.75f, Arc = 120, Power = 55, Push = 3.6f, Stamina = 18, Lunge = 1.2f, Side = 1, Zone = Zone.Body, Hitstop = 0.07f, Sfx = "heavy" };
+    // the kick chain (kick, kick, kick): push kick -> lead-leg side kick -> flying jump kick. Timings come from the clips.
+    public static readonly AttackDef SideKick = new() { Kind = AtkKind.SideKick, Name = "Side kick", Startup = 0.2f, Active = 0.08f, Recovery = 0.35f, Damage = 14, Range = 1.75f, Power = 52, Push = 5.2f, Stamina = 16, Lunge = 1.4f, Side = -1, Zone = Zone.Body, Hitstop = 0.07f, Sfx = "heavy" };
+    /// <summary>The chain's finisher: a standing flying front kick that carries him ~2 m at the man (root motion from the
+    /// capture, its run-in stretched or shortened so the foot arrives on him). The foot arrives 1.45 m up - a crouched
+    /// fighter's face and throat, a foot above his chest - so it is aimed at the head.</summary>
+    public static readonly AttackDef JumpKick = new() { Kind = AtkKind.JumpKick, Name = "Jump kick", Startup = 0.45f, Active = 0.08f, Recovery = 0.45f, Damage = 19, Range = 1.6f, Approach = 2.6f, Arc = 90, Power = 72, Push = 6.5f, Stamina = 24, Lunge = 0, Side = 1, Zone = Zone.Head, Hitstop = 0.1f, Sfx = "heavy" };
     public static readonly AttackDef Stomp = new() { Kind = AtkKind.Stomp, Name = "Stomp", Startup = 0.13f, Active = 0.1f, Recovery = 0.26f, Damage = 9, Range = 1.6f, Arc = 90, Power = 0, Push = 0, Stamina = 8, OnlyDowned = true, Lunge = 1.8f, Zone = Zone.Body, Hitstop = 0.05f, Sfx = "thud" };
     public static readonly AttackDef WeaponSwing = new() { Kind = AtkKind.WeaponSwing, Name = "Swing", Startup = 0.24f, Active = 0.1f, Recovery = 0.28f, Range = 1.9f, Arc = 130, Power = 30, Push = 2.4f, Stamina = 10, Lunge = 1.8f, UsesWeapon = true, Side = 1, Hitstop = 0.06f };
     public static readonly AttackDef WeaponSmash = new() { Kind = AtkKind.WeaponSmash, Name = "Overhead", Startup = 0.34f, Active = 0.1f, Recovery = 0.32f, Range = 1.9f, Arc = 80, Power = 62, Push = 3f, Stamina = 16, Lunge = 1.8f, UsesWeapon = true, Hitstop = 0.08f, Sfx = "heavy" };

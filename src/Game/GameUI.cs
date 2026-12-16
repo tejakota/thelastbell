@@ -475,7 +475,7 @@ public partial class Game
             { "Sprint  /  walk", "hold SHIFT  /  hold ALT   (LB / stick tilt)" },
             { "Camera", "Mouse  /  arrow keys  /  right stick" },
             { "Punch (jab - cross - hook - uppercut)", "J  /  left mouse  /  X" },
-            { "Kick (push kick, or roundhouse mid-combo)", "K  /  right mouse  /  Y" },
+            { "Kick (again: side kick, jump kick; after a punch: roundhouse)", "K  /  right mouse  /  Y" },
             { "Block (tap just before a hit to counter)", "CTRL, C or L  /  RB" },
             { "Focus strike: slow motion + close-up (hold, then attack)", "Q  /  LT" },
             { "Dodge roll", "SPACE  /  A" },

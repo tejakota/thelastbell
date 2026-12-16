@@ -149,6 +149,9 @@ public class Player : Fighter
 
             case FState.Attack:
                 bool cancel = AtkT > Atk.Startup + Atk.Active * 0.6f;
+                // the jump kick is still in the air after contact: nothing starts until both feet are down
+                // (the capture lands ~0.2 s after the kick, two-fifths into the recovery)
+                if (Atk.Kind == AtkKind.JumpKick) cancel = AtkT > Atk.Startup + Atk.Active + Atk.Recovery * 0.45f;
                 if (cancel && In.Dodge && Stamina >= 14) { StartDodge(wish); break; }
                 if (cancel && Atk.Kind != AtkKind.Throw)
                 {
@@ -291,11 +294,20 @@ public class Player : Fighter
     {
         bufHeavy = 0;
         var dir = wish.LengthSquared() > 0.01f ? U.Norm(wish) : Fwd;
-        bool chaining = State == FState.Attack && Atk.Kind is AtkKind.Jab or AtkKind.Cross or AtkKind.Hook;
+        bool attacking = State == FState.Attack;
         if (Held != null && Held.Def.Throwable) { Lock(dir, 12f); Begin(AttackDef.Throw); return; }
         if (Held != null) { Lock(dir, 3.2f); Begin(AttackDef.WeaponSmash); return; }
-        Lock(dir, 3.4f);
-        Begin(chaining ? AttackDef.SpinKick : AttackDef.FrontKick);
+        // kicks chain like punches: kick, kick, kick = push kick -> side kick -> jump kick (then round again);
+        // a kick straight after a punch is the roundhouse
+        var next = !attacking ? AttackDef.FrontKick : Atk.Kind switch
+        {
+            AtkKind.FrontKick => AttackDef.SideKick,
+            AtkKind.SideKick => AttackDef.JumpKick,
+            AtkKind.Jab or AtkKind.Cross or AtkKind.Hook => AttackDef.SpinKick,
+            _ => AttackDef.FrontKick
+        };
+        Lock(dir, next == AttackDef.JumpKick ? 4.2f : 3.4f);
+        Begin(next);
         chain = 0;
     }
 

@@ -7,8 +7,8 @@
     <AssemblyName>LastBell.Android</AssemblyName>
     <RootNamespace>LastBell</RootNamespace>
     <ApplicationId>com.tejakota.lastbell</ApplicationId>
-    <AndroidVersionCode>5</AndroidVersionCode>
-    <ApplicationDisplayVersion>1.0.5</ApplicationDisplayVersion>
+    <AndroidVersionCode>6</AndroidVersionCode>
+    <ApplicationDisplayVersion>1.0.6</ApplicationDisplayVersion>
     <DefineConstants>$(DefineConstants);LASTBELL_ANDROID</DefineConstants>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

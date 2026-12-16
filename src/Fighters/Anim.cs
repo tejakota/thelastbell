@@ -920,12 +920,17 @@ public static class Anim
                 break;
             case AtkKind.FrontKick:
             case AtkKind.EKick:
+            case AtkKind.JumpKick:
                 w.RHipP = 82; w.RKnee = 115; w.LeanF = -8; w.LKnee = 16; w.LHipP = -4;
                 s.RHipP = 98; s.RKnee = 0; s.LeanF = -20; s.LKnee = 8; s.LHipP = -10; s.Twist = 4;
                 break;
             case AtkKind.SpinKick:
                 w.Twist = -25; w.Bob = -0.12f; w.LKnee = 35;
                 s.RHipR = 78; s.RHipP = 12; s.RKnee = 0; s.LeanS = 24; s.LShR = 65; s.RShR = 65; s.LElb = 40; s.RElb = 40; s.LShP = 30; s.RShP = 30; s.Twist = 0; s.LHipP = 0; s.LKnee = 10;
+                break;
+            case AtkKind.SideKick:      // (fallback, no clips) the lead leg out to the side of a side-on trunk
+                w.LHipP = 70; w.LKnee = 110; w.Twist = 40; w.RKnee = 18;
+                s.LHipP = 60; s.LHipR = 35; s.LKnee = 0; s.Twist = 70; s.LeanS = -18; s.RKnee = 10;
                 break;
             case AtkKind.Stomp:
                 w.RHipP = 72; w.RKnee = 95; w.Bob = 0.03f; w.LeanF = 14;

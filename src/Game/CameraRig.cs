@@ -253,7 +253,7 @@ public class CameraRig
     public void OnSwing(AttackDef a)
     {
         vx += a.Side * 0.6f; vroll += a.Side * 6f;
-        if (a.Kind is AtkKind.FrontKick or AtkKind.SpinKick or AtkKind.WeaponSmash) { vz += 1.2f; vy -= 0.6f; }
+        if (a.Kind is AtkKind.FrontKick or AtkKind.SpinKick or AtkKind.SideKick or AtkKind.JumpKick or AtkKind.WeaponSmash) { vz += 1.2f; vy -= 0.6f; }
         if (a.Kind == AtkKind.Uppercut) vy += 0.8f;
     }
 

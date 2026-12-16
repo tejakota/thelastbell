@@ -90,7 +90,7 @@ public static class Defence
             case AtkKind.Hook: case AtkKind.EHeavy: case AtkKind.VHaymaker: case AtkKind.MasterHook: case AtkKind.WeaponSwing:
                 return back ? DodgeKind.PullBack : DodgeKind.Duck;
             // kicks: out of range, or off the line
-            case AtkKind.EKick: case AtkKind.FrontKick: case AtkKind.SpinKick:
+            case AtkKind.EKick: case AtkKind.FrontKick: case AtkKind.SpinKick: case AtkKind.SideKick: case AtkKind.JumpKick:
                 return side > 0 ? DodgeKind.SideStepRight : side < 0 ? DodgeKind.SideStepLeft : DodgeKind.StepBack;
             // anything that commits the whole body along a line: get off the line
             default:

@@ -325,5 +325,33 @@
    10.964
   ],
   "loop": false
+ },
+ "CMU_JumpKick": {
+  "frames": 37,
+  "fps": 30,
+  "limb": "RightFoot",
+  "hit": 19,
+  "onset": 9,
+  "end": 36,
+  "reach": 28.233,
+  "travel": [
+   0.0,
+   37.827
+  ],
+  "loop": false
+ },
+ "CMU_SideKick": {
+  "frames": 35,
+  "fps": 30,
+  "limb": "LeftFoot",
+  "hit": 16,
+  "onset": 16,
+  "end": 34,
+  "reach": 19.979,
+  "travel": [
+   -0.968,
+   -0.842
+  ],
+  "loop": false
  }
 }
