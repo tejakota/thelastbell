@@ -53,14 +53,6 @@ SPEC = {
     # the cut reports that frame).
     "CMU_FrontKick": dict(src="135_04", t=(4.20, 5.44), face="head", open=0.05, mirror=True, anchor="LeftFoot", origin="RightFoot"),
     "CMU_Roundhouse": dict(src="135_07", t=(2.98, 4.37), face="head", open=0.05, mirror=True, anchor="LeftFoot", origin="RightFoot"),
-    # side kick (yoko-geri, 135_11, the third right-leg kick: foot off at 7.09 s, fully out at 7.34 s, down at
-    # 7.87 s): from a right-foot-forward stance the weight goes back onto the rear foot, the lead knee is drawn up
-    # across the body, the hips turn 70-80 degrees away from the line, and the heel is driven straight out along it,
-    # 0.97 m from the hips. Mirrored: the lead (left) leg's side kick from the game's left-forward guard, pinned to
-    # the rear (right) foot. Its origin is the hips at the chamber (7.08 s: the weight is back on the rear foot, the
-    # kicking foot drawn in under the hips), where the game starts it - from the start of the cut the hips travel
-    # back 0.67 m over the rear foot, which would leave the kick reaching only half a metre past where he stood.
-    "CMU_SideKick": dict(src="135_11", t=(6.85, 8.00), face="head", open=0.05, mirror=True, anchor="RightFoot", origin="LeftFoot", origin_t=7.08),
     # jump kick (subject 75, "jump kick"): a standing flying front kick - a crouch, both feet off at 1.88 s with the
     # left knee tucked up, the right foot fully out at 2.00 s with the hips 1.3 m up, landing at 2.12-2.22 s. It
     # covers ~2 m forward: played with root motion, the fighter flies at the man in front of him.
@@ -156,7 +148,6 @@ def build(name, o, data_dir, out_dir):
         # the hips, at the first frame the kicking foot is level with them going forward, are the clip's origin
         kf = list(MAP).index(o["origin"]); hp = list(MAP).index("Hips")
         ip = next((i for i in range(i0, i1 + 1) if Pw[i, kf, 2] >= Pw[i, hp, 2]), i0)
-        if "origin_t" in o: ip = int(round(o["origin_t"] * fps))     # given: a lead-leg kick starts with that foot ahead
         org = Pw[ip, hp, :].copy(); org[1] = 0
         Pw = Pw - org[None, None, :]
         print(f"  {name}: origin at source frame {ip} = clip frame {(ip - i0) / (i1 - i0) * (n - 1):.1f} (30 fps)")

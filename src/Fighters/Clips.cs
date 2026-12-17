@@ -158,12 +158,13 @@ public static class Clips
         // to share one MMA side kick, thrown leaning far back with the arms flung open.
         [AtkKind.FrontKick] = new() { Clip = "CMU_FrontKick", Limb = Limb.RFoot, Start = 13, Hit = 20, End = 25, Contact = 8.5f },
         [AtkKind.SpinKick] = new() { Clip = "CMU_Roundhouse", Limb = Limb.RFoot, Start = 14, Hit = 21, End = 29, Contact = 9.5f },
-        // the kick chain's second and third kicks. Side kick: CMU 135_11 (yoko-geri), mirrored to the lead (left) leg -
-        // the weight rocks back onto the rear foot, the knee comes up across the body, the hips turn side-on and the
-        // heel is driven out along the line (side kicks: in the same 5-15 m/s range as front kicks). Jump kick: CMU
-        // 75_16, a standing flying front kick - a crouch, both feet off the floor with the left knee tucked, the right
-        // foot out at chest height, a two-footed landing; played at capture speed with its forward travel as root motion.
-        [AtkKind.SideKick] = new() { Clip = "CMU_SideKick", Limb = Limb.LFoot, Start = 7, From = 12, Hit = 16, End = 30, Contact = 8.5f },    // (contact searched from the chamber: the knee coming up is the fastest the foot moves)
+        // the kick chain's second and third kicks. Side kick: the MMA side kick (Mixamo) with the lead (left) leg - the
+        // trunk tilts away, the hip rolls over and the leg drives out straight from the side (the karate capture's
+        // yoko-geri, thrown with an upright trunk, read as half a roundhouse). Jump kick: CMU 75_16, a standing flying
+        // front kick - a crouch, both feet off the floor with the left knee tucked, the right foot out at face height,
+        // a two-footed landing; played with its forward travel as root motion (the arms are held in the guard and the
+        // landing settles into the stance: see Anim.Attack).
+        [AtkKind.SideKick] = new() { Clip = "Mma_Kick", Limb = Limb.LFoot, Start = 7, Hit = 19, End = 34, Contact = 8.5f },
         [AtkKind.JumpKick] = new() { Clip = "CMU_JumpKick", Limb = Limb.RFoot, Start = 3, Hit = 18, End = 32, Speed = 1.1f, RootMotion = true },
         [AtkKind.Throw] = new() { Clip = "Throw_Object", Start = 52, Hit = 72, End = 100, Speed = 1.7f },
         [AtkKind.EQuick] = new() { Clip = "Punch_Combo", Limb = Limb.LFist, Start = 9, Hit = 19, End = 28, Contact = 6.1f },

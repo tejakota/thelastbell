@@ -707,6 +707,20 @@ public static class Anim
                 float k = U.Clamp01((t - a.Startup - a.Active) / MathF.Max(0.01f, a.Recovery));
                 p = WithClipPose(p, kp, kr, new Vector2(p.LOpen, p.ROpen), k * k * (3 - 2 * k), Part.Legs | Part.Pelvis, true);
             }
+            // the flying kick: the captured actor flung both arms wide in the air and landed with the kicking leg still
+            // up. A fighter keeps his hands up in the guard through the jump (they swing a little with the take-off and
+            // the kick), and once both feet are down settles straight back into his stance.
+            if (a.Kind == AtkKind.JumpKick)
+            {
+                if (ClipGuard(0, 0) is { C: { } jg })
+                    p = WithClipPose(p, jg, Vector3.Zero, new Vector2(p.LOpen, p.ROpen), 0.8f, Part.LArm | Part.RArm, false);
+                float land = a.Startup + a.Active + a.Recovery * 0.22f;
+                if (t > land && GuardLegPose() is var (jp, jr))
+                {
+                    float k = U.Clamp01((t - land) / MathF.Max(0.01f, a.Startup + a.Active + a.Recovery - land));
+                    p = WithClipPose(p, jp, jr, new Vector2(p.LOpen, p.ROpen), k * k * (3 - 2 * k), Part.Legs | Part.Pelvis, true);
+                }
+            }
             return p;
         }
         var g = Guard(time, 0);
