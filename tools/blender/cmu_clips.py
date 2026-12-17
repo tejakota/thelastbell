@@ -56,7 +56,10 @@ SPEC = {
     # jump kick (subject 75, "jump kick"): a standing flying front kick - a crouch, both feet off at 1.88 s with the
     # left knee tucked up, the right foot fully out at 2.00 s with the hips 1.3 m up, landing at 2.12-2.22 s. It
     # covers ~2 m forward: played with root motion, the fighter flies at the man in front of him.
-    "CMU_JumpKick": dict(src="75_16", t=(1.40, 2.60), face="travel", open=0.05),
+    # The actor is no martial artist: his knees bend sideways and twist, the kicking knee is still bent 31 degrees at
+    # the hit and both feet are pointed like a dancer's (148 degrees shin to toe) - cleaned by fix_legs.
+    "CMU_JumpKick": dict(src="75_16", t=(1.40, 2.60), face="travel", open=0.05,
+                         fix_legs=dict(kick="Right", hit=1.973, knee=12, ankle=30, strike_ankle=22, across=0.6, height=0.22)),
 }
 
 # BVH joint -> Mixamo name used by convert_clips.py
@@ -73,6 +76,81 @@ def to_blender(R=None, p=None):
     if R is not None: return np.einsum("ji,...jk,kl->...il", C, R, C)   # C^T R C
     return p @ C                                                        # C^T p for row vectors
 
+
+def _twist(Rm, axis):
+    """The part of rotation Rm about axis (swing-twist): its signed angle in radians."""
+    q = Rot.from_matrix(Rm).as_quat()             # x, y, z, w
+    pr = np.dot(q[:3], axis)
+    return 2 * np.arctan2(pr, q[3])
+
+
+def fix_legs(Rs, Ps, RT, PT, o, hit, name, k):
+    """Cleans the legs of an amateur capture, in place (world rotations Rs[n, b] and positions Ps[n, b] of the MAP
+    bones; RT/PT the rest pose): every knee is made a pure hinge (the capture's sideways bend and twist at the knee
+    removed - the hip, knee and foot then lie in one plane, the knee pointing where the thigh points); the kicking
+    leg (o["kick"]) is straightened towards o["knee"] degrees at the hit, blended in over the frames before it and out
+    after; and each foot's bend from its rest angle on the shin is capped (o["ankle"], and o["strike_ankle"] for the
+    kicking foot at the hit - a ball-of-the-foot strike, not a pointed toe). Then the kicking leg, whole, is swung at
+    the hip so the foot drives straight out in front: at the hit it is o["across"] of the way from the hip's line to
+    the body's centre line, o["height"] m above the hips (k: metres per unit)."""
+    names = list(MAP)
+    n = Rs.shape[0]
+    def ix(b): return names.index(b)
+    for S in ("Left", "Right"):
+        th, sh, ft, to = ix(f"{S}UpLeg"), ix(f"{S}Leg"), ix(f"{S}Foot"), ix(f"{S}ToeBase")
+        rel0 = RT[th].T @ RT[sh]                                          # knee at rest
+        D = np.array([rel0.T @ (Rs[f, th].T @ Rs[f, sh]) for f in range(n)])
+        rv = Rot.from_matrix(D).as_rotvec()
+        # the hinge axis: the knee's dominant rotation axis over the clip
+        _, _, vt = np.linalg.svd(rv); axis = vt[0]
+        if np.dot(rv.sum(0), axis) < 0: axis = -axis                      # flexion positive
+        ang = np.array([_twist(D[f], axis) for f in range(n)])
+        ang = np.maximum(ang, np.radians(2))                              # no hyperextension
+        if S == o["kick"]:
+            f_idx = np.arange(n)
+            w = np.clip(1 - np.maximum(hit - f_idx - 1, f_idx - hit - 1.5) / 4.0, 0, 1)   # full at the hit, ~4 frames each side
+            w = w * w * (3 - 2 * w)
+            tgt = np.radians(o["knee"])
+            ang = np.where(ang > tgt, ang + (tgt - ang) * w, ang)
+        else:
+            w = np.zeros(n)
+        old_bend = np.degrees(rv[:, :] @ axis)
+        relF0 = RT[sh].T @ RT[ft]; relT0 = RT[ft].T @ RT[to]
+        for f in range(n):
+            relT = Rs[f, ft].T @ Rs[f, to]
+            relF = Rs[f, sh].T @ Rs[f, ft]
+            Rs[f, sh] = Rs[f, th] @ rel0 @ Rot.from_rotvec(axis * ang[f]).as_matrix()
+            dF = Rot.from_matrix(relF0.T @ relF).as_rotvec(); a = np.linalg.norm(dF)
+            cap = np.radians(o["ankle"] + (o["strike_ankle"] - o["ankle"]) * w[f])
+            if a > cap: dF *= cap / a
+            Rs[f, ft] = Rs[f, sh] @ relF0 @ Rot.from_rotvec(dF).as_matrix()
+            Rs[f, to] = Rs[f, ft] @ relT
+            # positions down the leg, from the hip
+            for par, ch in ((th, sh), (sh, ft), (ft, to)):
+                Ps[f, ch] = Ps[f, par] + Rs[f, par] @ (RT[par].T @ (PT[ch] - PT[par]))
+        if S == o["kick"] and o.get("height") is not None:
+            hp = ix("Hips"); hf = int(np.floor(hit)); fr = hit - hf
+            # (the hit falls between frames: aim the frame before it, weighted to where the foot is at the hit)
+            H = Ps[hf, th]; F = Ps[hf, ft]; L = np.linalg.norm(F - H)
+            # the body's frame at the hit: forward is +Z (the cut faces its travel), up +Y
+            want = np.array([H[0] + (Ps[hf, hp][0] - H[0]) * o["across"], Ps[hf, hp][1] + o["height"] / k, 0.0])
+            dz2 = L * L - (want[0] - H[0]) ** 2 - (want[1] - H[1]) ** 2
+            want[2] = H[2] + np.sqrt(max(dz2, 0.01 * L * L))
+            a_, b_ = (F - H) / L, (want - H) / np.linalg.norm(want - H)
+            ax = np.cross(a_, b_); sn = np.linalg.norm(ax)
+            if sn > 1e-6:
+                swing = ax / sn * np.arctan2(sn, np.dot(a_, b_))
+                for f in range(n):
+                    if w[f] <= 0: continue
+                    Q = Rot.from_rotvec(swing * w[f]).as_matrix()
+                    for b in (th, sh, ft, to): Rs[f, b] = Q @ Rs[f, b]
+                    for par, ch in ((th, sh), (sh, ft), (ft, to)):
+                        Ps[f, ch] = Ps[f, par] + Rs[f, par] @ (RT[par].T @ (PT[ch] - PT[par]))
+                print(f"  {name} {S} leg swung {np.degrees(np.linalg.norm(swing)):.0f} deg at the hip: foot from "
+                      f"{np.round((F - Ps[hf, hp]) * k, 2)} to {np.round((Ps[hf, ft] - Ps[hf, hp]) * k, 2)} m of the hips")
+        hf = int(round(hit))
+        print(f"  {name} {S} knee: hinge axis {np.round(axis, 2)}, bend at the hit {np.degrees(ang[min(hf, n - 1)]):.0f} deg "
+              f"(capture {np.degrees(np.linalg.norm(rv[min(hf, n - 1)])):.0f}, of it off-hinge {np.degrees(np.linalg.norm(rv[min(hf, n - 1)] - axis * (rv[min(hf, n - 1)] @ axis))):.0f})")
 
 def sole(P, sk, side, k):
     ank = P[:, sk.index(f"{side}Foot")] * k; toe = P[:, sk.index(f"{side}ToeBase")] * k
@@ -169,6 +247,8 @@ def build(name, o, data_dir, out_dir):
         drift = Ps[-1] - Ps[0]
         if o.get("cycle"): drift[:, 0] -= drift[0, 0]; drift[:, 2] -= drift[0, 2]
         Ps -= np.einsum("n,bi->nbi", w, drift)
+    if o.get("fix_legs"):
+        fix_legs(Rs, Ps, RT[0, J], PT[0, J], o["fix_legs"], (o["fix_legs"]["hit"] - i0 / fps) * rate, name, k)
     out = {"fps": rate, "frames": n, "rest": {}, "anim": {}, "loop": bool(o.get("cycle") or o.get("loop")), "inplace": bool(o.get("cycle")),
            "open": [[o.get("open", 0.4), o.get("open", 0.4)]] * n, "src": f"CMU {s}"}
     restR = to_blender(R=RT[0:1, J]); restP = to_blender(p=PT[0, J])

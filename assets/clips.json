@@ -330,10 +330,10 @@
   "frames": 37,
   "fps": 30,
   "limb": "RightFoot",
-  "hit": 19,
-  "onset": 9,
+  "hit": 17,
+  "onset": 10,
   "end": 36,
-  "reach": 28.233,
+  "reach": 28.972,
   "travel": [
    0.0,
    37.827

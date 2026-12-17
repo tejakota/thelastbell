@@ -130,6 +130,9 @@ public sealed class ClipMove
     public int From = -1;
     /// <summary>For rising strikes (uppercut): contact when the fist comes up to this height (m, scale 1).</summary>
     public float ContactY;
+    /// <summary>Contact at the Hit frame itself, not where the limb's speed falls off (a kick that has been aimed in
+    /// the clip: the leg's full extension is the contact).</summary>
+    public bool AtHit;
 }
 
 public static class Clips
@@ -165,7 +168,7 @@ public static class Clips
         // a two-footed landing; played with its forward travel as root motion (the arms are held in the guard and the
         // landing settles into the stance: see Anim.Attack).
         [AtkKind.SideKick] = new() { Clip = "Mma_Kick", Limb = Limb.LFoot, Start = 7, Hit = 19, End = 34, Contact = 8.5f },
-        [AtkKind.JumpKick] = new() { Clip = "CMU_JumpKick", Limb = Limb.RFoot, Start = 3, Hit = 18, End = 32, Speed = 1.1f, RootMotion = true },
+        [AtkKind.JumpKick] = new() { Clip = "CMU_JumpKick", Limb = Limb.RFoot, Start = 3, Hit = 17, AtHit = true, End = 32, Speed = 1.1f, RootMotion = true },
         [AtkKind.Throw] = new() { Clip = "Throw_Object", Start = 52, Hit = 72, End = 100, Speed = 1.7f },
         [AtkKind.EQuick] = new() { Clip = "Punch_Combo", Limb = Limb.LFist, Start = 9, Hit = 19, End = 28, Contact = 6.1f },
         [AtkKind.EPunch] = new() { Clip = "Cross_Punch", Limb = Limb.RFist, Start = 8, Hit = 24, End = 46, Contact = 7.7f },
@@ -252,7 +255,8 @@ public static class Clips
             var sp = new float[n];
             for (int i = 1; i < n; i++) { sp[i] = (ps[i] - ps[i - 1]).Length() / dt; if (sp[i] > vPeak) { vPeak = sp[i]; peak = i; } }
             int hit = n - 1;
-            if (m.ContactY > 0) { for (int i = 1; i < n; i++) if (ps[i].Y >= m.ContactY && ps[i].Y > ps[i - 1].Y) { hit = i; break; } }
+            if (m.AtHit) { float best = float.MaxValue; for (int i = 1; i < n; i++) { float d = MathF.Abs(ts[i] - m.Hit / 30f); if (d < best) { best = d; hit = i; } } }
+            else if (m.ContactY > 0) { for (int i = 1; i < n; i++) if (ps[i].Y >= m.ContactY && ps[i].Y > ps[i - 1].Y) { hit = i; break; } }
             else for (int i = peak; i < n; i++) if (sp[i] <= vPeak * ContactOfPeak) { hit = i; break; }
             var vel = (ps[hit] - ps[hit - 1]) / dt;
             m.HitTime = ts[hit];

@@ -235,7 +235,21 @@ public class AutoPilot
     }
 
     static readonly bool kicksOnly = Environment.GetEnvironmentVariable("LB_KICKS") == "1";   // test: kick strings only
-    public bool ShouldDraw(Game g) => Record != null || Lab != null ? (++steps & 1) == 0 : g.DodgeCineActive || (g.LastContact != null && contactShots < 40) || (g.Vicky != null && g.Vicky.State == FState.Attack && g.Vicky.Atk.Kind == AtkKind.VFlip) || FocusMoment(g) || t >= nextShot || t >= Duration || g.Screen is Screen.Victory or Screen.Defeat;
+    // test: LB_CLOSE=1 films every frame of the hero's jump kick from close beside him (the kicking leg's side)
+    static readonly bool closeKick = Environment.GetEnvironmentVariable("LB_CLOSE") == "1";
+    int closeShots; bool closeOn;
+    bool CloseKick(Game g)
+    {
+        var h = g.Hero;
+        closeOn = closeKick && closeShots < 400 && h != null && h.State == FState.Attack && h.Atk.Kind == AtkKind.JumpKick;
+        if (!closeKick) return false;
+        if (!closeOn) { g.LabCam = null; return false; }
+        var fwd = h.Fwd; var right = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitY));
+        var mid = h.Pos + fwd * 0.5f + new Vector3(0, 1.0f, 0);
+        g.LabCam = new Camera3D(mid + right * 3.2f - fwd * 0.6f + new Vector3(0, 0.25f, 0), mid, Vector3.UnitY, 40, CameraProjection.Perspective);
+        return true;
+    }
+    public bool ShouldDraw(Game g) => CloseKick(g) || Record != null || Lab != null ? (++steps & 1) == 0 : g.DodgeCineActive || (g.LastContact != null && contactShots < 40) || (g.Vicky != null && g.Vicky.State == FState.Attack && g.Vicky.Atk.Kind == AtkKind.VFlip) || FocusMoment(g) || t >= nextShot || t >= Duration || g.Screen is Screen.Victory or Screen.Defeat;
 
     public void AfterDraw(Game g)
     {
@@ -252,6 +266,13 @@ public class AutoPilot
                 ExportImage(li, Path.Combine(Dir, $"lab_{Lab.Index}_{(int)(t * 100):00000}.png"));
                 UnloadImage(li);
             }
+        }
+        if (closeOn)
+        {
+            Rlgl.DrawRenderBatchActive();
+            var ki = LoadImageFromScreen();
+            ExportImage(ki, Path.Combine(Dir, $"jk_{closeShots:000}_{g.Hero.AtkT:0.000}.png"));
+            UnloadImage(ki); closeShots++;
         }
         if (Record != null) { Film(g); return; }
         if (g.LastContact is { } lc && contactShots < 40)
