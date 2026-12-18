@@ -248,7 +248,14 @@ public unsafe class Skin
 
     readonly bool fromAsset;
     Vector3[] aLocal; Vector3[] aNLocal; int[] aBone; float[] aW; // 4 per vertex
-    float lastSum = float.NaN;
+    /// <summary>Per vertex: the joint it is blended around (the hip or knee it bends over), or -1 for a plain blend.
+    /// A linear blend averages where the two bones would put the vertex; when the joint bends far (a kick takes the
+    /// thigh past 90 degrees) those places lie on either side of an arc, and their average falls inside it - the
+    /// buttock flattens and the hip pinches. Blended around the joint (the direction from it and the distance from
+    /// it averaged apart), the skin keeps its distance from the joint and so its volume.</summary>
+    sbyte[] aJoint;
+    public static bool JointBlend = Environment.GetEnvironmentVariable("LB_NOJB") != "1";   // (test: LB_NOJB=1, plain blend)
+    float lastSum = float.NaN; bool lastBlend = true;
 
     static bool IsLimb(int b) => b is LUp or LFore or RUp or RFore or LThigh or LShin or RThigh or RShin;
 
@@ -315,6 +322,18 @@ public unsafe class Skin
             for (int t = 0; t < A.Tris.Length; t++) mesh.Indices[to + t] = (ushort)(A.Tris[t] + vo);
             vo += A.Pos.Length; to += A.Tris.Length;
         }
+        aJoint = new sbyte[nv];
+        for (int v = 0; v < nv; v++)
+        {
+            float Wb(int b) { float s0 = 0; for (int k = 0; k < 4; k++) if (aBone[v * 4 + k] == b) s0 += aW[v * 4 + k]; return s0; }
+            const float min = 0.02f;
+            float trunk = Wb(Pelvis) + Wb(Abd), lt = Wb(LThigh), rt = Wb(RThigh), ls = Wb(LShin), rs = Wb(RShin);
+            int j = -1;
+            if (trunk >= min && MathF.Max(lt, rt) >= min) j = lt >= rt ? LThigh : RThigh;       // round the hip
+            else if (lt >= min && ls >= min) j = LShin;                                        // round the knee
+            else if (rt >= min && rs >= min) j = RShin;
+            aJoint[v] = (sbyte)j;
+        }
         var bind = new Matrix4x4[BoneCount];
         Rig.Capture(L, bind, aPose: true);
         for (int b = 0; b < BoneCount; b++) World[b] = bind[b];
@@ -368,7 +387,7 @@ public unsafe class Skin
             var m = bones[aBone[i * 4 + k]];
             p += Vector3.Transform(Local(i * 4 + k, h, e), m) * w; n += Vector3.TransformNormal(LocalN(i * 4 + k, h, e), m) * w;
         }
-        return (p, n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitY);
+        return (RoundJoint(i, bones, p), n.LengthSquared() > 1e-12f ? Vector3.Normalize(n) : Vector3.UnitY);
     }
 
     /// <summary>Where a vertex of the sculpted mesh is for the given bone frames (linear blend skinning).</summary>
@@ -381,7 +400,7 @@ public unsafe class Skin
             float w = aW[i * 4 + k];
             if (w > 0) p += Vector3.Transform(Local(i * 4 + k, h, e), bones[aBone[i * 4 + k]]) * w;
         }
-        return p;
+        return RoundJoint(i, bones, p);
     }
 
     Vector3 Local(int o, float[] h, float[] e) => aTwS[o] < 0 ? aLocal[o] : Twist(aLocal[o], aTwS[o], aTwT[o], h, e);
@@ -414,6 +433,8 @@ public unsafe class Skin
         {
             Vector3 p = Vector3.Zero, n = Vector3.Zero;
             int o = i * 4;
+            int jb = aJoint != null && JointBlend ? aJoint[i] : -1;
+            Vector3 jc = jb >= 0 ? World[jb].Translation : default, jdir = Vector3.Zero; float jlen = 0;
             for (int k = 0; k < 4; k++)
             {
                 float w = aW[o + k];
@@ -422,8 +443,15 @@ public unsafe class Skin
                 int ts = aTwS[o + k];
                 if (ts < 0)
                 {
-                    p += Vector3.Transform(aLocal[o + k], m) * w;
+                    var q = Vector3.Transform(aLocal[o + k], m);
+                    p += q * w;
                     n += Vector3.TransformNormal(aNLocal[o + k], m) * w;
+                    if (jb >= 0)
+                    {   // the same point, as a direction and a distance from the joint (see RoundJoint)
+                        var r = q - jc; float rl = r.Length();
+                        if (rl > 1e-6f) jdir += r * (w / rl);
+                        jlen += rl * w;
+                    }
                 }
                 else
                 {
@@ -432,10 +460,32 @@ public unsafe class Skin
                     n += Vector3.TransformNormal(Twist(aNLocal[o + k], ts, tt, twH, twE), m) * w;
                 }
             }
+            if (jb >= 0) { float dl = jdir.Length(); if (dl > 0.2f) p = jc + jdir * (jlen / dl); }
             float l = n.Length(); if (l > 1e-6f) n /= l;
             V[i * 3] = p.X; V[i * 3 + 1] = p.Y; V[i * 3 + 2] = p.Z;
             N[i * 3] = n.X; N[i * 3 + 1] = n.Y; N[i * 3 + 2] = n.Z;
         }
+    }
+
+    /// <summary>A vertex blended round its joint (see aJoint): each bone's place for it as a direction and a distance
+    /// from the joint centre, averaged apart. Others (and with JointBlend off) keep the plain blend p.</summary>
+    Vector3 RoundJoint(int i, Matrix4x4[] bones, Vector3 p)
+    {
+        int jb = aJoint != null && JointBlend ? aJoint[i] : -1;
+        if (jb < 0) return p;
+        var c = bones[jb].Translation;
+        Vector3 dir = Vector3.Zero; float len = 0; int o = i * 4;
+        for (int k = 0; k < 4; k++)
+        {
+            float w = aW[o + k];
+            if (w <= 0) continue;
+            var q = Vector3.Transform(aLocal[o + k], bones[aBone[o + k]]) - c;   // (no twisting bones at hips or knees)
+            float ql = q.Length();
+            if (ql > 1e-6f) dir += q / ql * w;
+            len += ql * w;
+        }
+        float dl = dir.Length();
+        return dl > 0.2f ? c + dir / dl * len : p;               // (near-opposite directions: the plain blend)
     }
 
     float PoseSum()
@@ -637,9 +687,9 @@ public unsafe class Skin
         {
             // the shadow pass and the main pass draw the same pose: skin it only once
             float sum = PoseSum();
-            if (sum != lastSum)
+            if (sum != lastSum || lastBlend != JointBlend)
             {
-                lastSum = sum;
+                lastSum = sum; lastBlend = JointBlend;
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 DeformAsset();
                 ProfDeform += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;

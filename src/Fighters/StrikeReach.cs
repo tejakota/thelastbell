@@ -31,8 +31,19 @@ public partial class Fighter
 
     const float ReachHold = 0.06f, ReachFade = 0.12f;
 
+    // Where the blow landed, fixed on the bone it struck (its frame), from the frame of impact: held there as he
+    // reels, rather than re-found every frame as the skin nearest the limb - which, as the body moved under a held
+    // foot, slid it down his face, chest and belly (a jump kick ended at his waist, the leg through him).
+    int pinBone = -1; Vector3 pinLocal, pinNormal; float lastReachAtkT, pinAge;
+    readonly List<Rig.Shape> pinShapes = new();
+
     void ReachStrike(float dt)
     {
+        // a new blow starts clean: no reach carried over from the last one (it pulled the first tenth of a second of
+        // a kick towards wherever the previous blow had landed - a man on the floor)
+        float atkT = State == FState.Attack ? AtkT : -1;
+        if (atkT < lastReachAtkT) { ReachW = 0; reachTarget = null; pinBone = -1; }
+        lastReachAtkT = atkT;
         Fighter tgt = null;
         bool landed = State == FState.Attack && Atk != null && !Atk.UsesWeapon && Clips.Contact(Atk, out _)
                       && (tgt = HitSet.OfType<Fighter>().FirstOrDefault()) != null && tgt.HasBones && hasBones;
@@ -45,12 +56,46 @@ public partial class Fighter
         }
         // on at once (the frame the blow lands is the frame it touches), off smoothly
         ReachW = want >= ReachW ? want : MathF.Max(want, ReachW - dt / ReachFade);
-        if (ReachW <= 0.001f || reachTarget == null || !reachTarget.HasBones) { ReachW = 0; reachTarget = null; heldFrames = 0; return; }
+        if (ReachW <= 0.001f || reachTarget == null || !reachTarget.HasBones) { ReachW = 0; reachTarget = null; heldFrames = 0; pinBone = -1; return; }
         if (!Clips.Contact(Atk, out var st)) { ReachW = 0; return; }
 
         // where the striking surface belongs: on the skin it is touching (or the forearm that blocked it)
-        var surf = ImpactPoint(Atk, reachTarget, out float gap, out var normal);
-        if (surf is not { } skin || float.IsNaN(gap)) return;
+        Vector3 skin, normal;
+        if (pinBone < 0)
+        {   // the frame of impact: the skin the limb meets, fixed on his nearest bone
+            var surf = ImpactPoint(Atk, reachTarget, out float gap, out normal);
+            if (surf is not { } s0 || float.IsNaN(gap)) return;
+            skin = s0;
+            // the bone of the body part that point is on (the part whose surface it is - not merely the nearest bone, which
+            // for a blow to the chest could be a raised forearm, and carried the point off with the arm)
+            pinShapes.Clear(); Rig.BodyShapes(reachTarget.Bones, reachTarget.Scale, pinShapes, false);
+            float bd = float.MinValue;
+            foreach (var sh in pinShapes) { float d = Rig.Inside(sh, skin, 0.015f * reachTarget.Scale, out _); if (d > bd) { bd = d; pinBone = sh.Bone; } }
+            if (pinBone < 0) return;
+            Matrix4x4.Invert(reachTarget.Bones[pinBone], out var inv); pinAge = 0;
+            pinLocal = Vector3.Transform(skin, inv); pinNormal = Vector3.TransformNormal(normal, inv);
+        }
+        else
+        {   // held: the skin nearest the limb as before (it keeps a fist on a turning cheek), as long as it is on the part
+            // that was struck - never another one it has slid onto; otherwise the struck point itself, moved with it
+            pinAge += dt;
+            var near = ImpactPoint(Atk, reachTarget, out float g2, out var n2);
+            bool same = false;
+            if (near is { } np && !float.IsNaN(g2))
+            {
+                pinShapes.Clear(); Rig.BodyShapes(reachTarget.Bones, reachTarget.Scale, pinShapes, false);
+                float bd = float.MinValue; int nb = -1;
+                foreach (var sh in pinShapes) { float d = Rig.Inside(sh, np, 0.015f * reachTarget.Scale, out _); if (d > bd) { bd = d; nb = sh.Bone; } }
+                same = nb == pinBone;
+            }
+            if (same) { skin = near!.Value; normal = n2; }
+            else
+            {
+                skin = Vector3.Transform(pinLocal, reachTarget.Bones[pinBone]);
+                normal = Vector3.TransformNormal(pinNormal, reachTarget.Bones[pinBone]);
+                float nl = normal.Length(); normal = nl > 1e-6f ? normal / nl : Vector3.UnitY;
+            }
+        }
         bool foot = st.Limb is Limb.LFoot or Limb.RFoot;
         float limbR = (foot ? 0.05f : 0.045f) * Scale;
         var want3 = skin + normal * limbR;                      // the fist / foot centre, touching
@@ -93,6 +138,14 @@ public partial class Fighter
         }
         if (parent == Skin.Chest) Close(0, 1, 4f, 18f);                 // trunk bend and turn, degrees
         Close(2, 3, 0.03f, parent == Skin.Chest ? 0.10f : 0.15f);         // the hips in, metres
+        // he has been knocked out of reach (the head flies off the foot): let go of him, quickly, rather than swing
+        // the straight limb after him
+        // (not at the impact itself, where the hit test's small assist may leave the target a little out of reach)
+        if (pinAge > ReachHold && (P - reachBones[up].Translation).Length() > Reach(reachBones) * 1.03f)
+        {
+            ReachW = MathF.Max(0, ReachW - dt / 0.08f);
+            if (ReachW <= 0.001f) { ReachW = 0; reachTarget = null; pinBone = -1; return; }
+        }
         var (qUp, qMid) = SolveReach(reachBones, up, mid, end, off, P);
         var qPar = Rot(reachBones[parent]);
         var lUp = Quaternion.Normalize(Quaternion.Inverse(qPar) * qUp);
