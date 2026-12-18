@@ -7,6 +7,12 @@
     <AssemblyName>LastBell.Android</AssemblyName>
     <RootNamespace>LastBell</RootNamespace>
     <ApplicationId>com.tejakota.lastbell</ApplicationId>
+    <!-- Version numbering: ApplicationVersion is the property that actually reaches the APK's
+         android:versionCode in current .NET Android (dotnet/android#7795; AndroidVersionCode alone
+         has shipped versionCode=1 in every APK since the first one). AndroidVersionCode stays as the
+         single value CI's APK check reads; the same number is also pinned in AndroidManifest.xml.
+         Keep all three in sync on every release. -->
+    <ApplicationVersion>9</ApplicationVersion>
     <AndroidVersionCode>9</AndroidVersionCode>
     <ApplicationDisplayVersion>1.0.9</ApplicationDisplayVersion>
     <DefineConstants>$(DefineConstants);LASTBELL_ANDROID</DefineConstants>

@@ -353,6 +353,12 @@ jobs:
           NM="$(find "$SDK/ndk" -name llvm-nm | sort -V | tail -1)"
           APK=LastBell-Android-arm64.apk
           $AAPT dump badging "$APK" | grep -q "package: name='com.tejakota.lastbell'"
+          # versionCode/versionName must match the csproj: the APK shipped versionCode=1 for
+          # every release until this check was added (AndroidVersionCode alone never reached it).
+          VC="$(grep -oPm1 '(?<=<AndroidVersionCode>)[0-9]+' android/LastBell.Android.csproj)"
+          VN="$(grep -oPm1 '(?<=<ApplicationDisplayVersion>)[^<]+' android/LastBell.Android.csproj)"
+          $AAPT dump badging "$APK" | grep -q "versionCode='$VC'"
+          $AAPT dump badging "$APK" | grep -q "versionName='$VN'"
           $AAPT dump badging "$APK" | grep -q "native-code: 'arm64-v8a'"
           $AAPT dump badging "$APK" | grep -q "sdkVersion:'26'"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libraylib.so"
@@ -364,7 +370,7 @@ jobs:
           grep -q " T android_main" "$RUNNER_TEMP/apkcheck/syms.txt"
           grep -q " T raylib_android_set_game_main" "$RUNNER_TEMP/apkcheck/syms.txt"
           $APKSIGNER verify "$APK"
-          echo "APK verified: package, ABI, SDK floor, assets, native exports, signature"
+          echo "APK verified: package, versions, ABI, SDK floor, assets, native exports, signature"
           echo "### Android APK: $(du -h "$APK" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifact
